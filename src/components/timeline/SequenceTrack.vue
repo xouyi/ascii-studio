@@ -42,13 +42,21 @@ interface Drag {
   /** 'move': the pointer's time at the press, and the block's index in the list. */
   t0: number
   from: number
-  /** The values at the press: what Escape puts back for an edge drag. */
-  orig?: { length: number } | { trimStart: number; trimEnd: number }
+}
+/** The edge drag's preview: nothing is applied until release. `delta` = change of the length (s) after clamping and snapping. */
+interface Preview {
+  id: string
+  edge: 'left' | 'right'
+  delta: number
+  /** What release applies. */
+  length?: number
+  trim?: { start: number; end: number }
 }
 let drag: Drag | null = null
 let raf = 0
 /** The clip whose edge is being dragged (shows its length). */
 const dragging = ref<string | null>(null)
+const preview = ref<Preview | null>(null)
 /** A block being moved: how far it follows the pointer and where it would land (index among the other clips). */
 const reorder = ref<{ id: string; dx: number; index: number } | null>(null)
 const START_PX = 3
@@ -64,7 +72,17 @@ const thumbs = computed(() => {
   }
   return m
 })
-const width = (c: SeqClipView) => Math.max(2, c.length * props.pps)
+/** The previewed change of clip `id`'s length (0 for others). */
+const lenOf = (c: SeqClipView) => c.length + (preview.value?.id === c.id ? preview.value.delta : 0)
+/** How far the preview moves a block / boundary that starts at `t` (everything after the dragged clip). */
+const shiftAt = (t: number) => {
+  const p = preview.value
+  if (!p || p.delta === 0) return 0
+  const dc = clips.value.find((x) => x.id === p.id)
+  return dc && t > dc.start + 1e-9 ? p.delta : 0
+}
+const startOf = (c: SeqClipView) => c.start + shiftAt(c.start)
+const width = (c: SeqClipView) => Math.max(2, lenOf(c) * props.pps)
 const grab = (c: SeqClipView) => Math.max(6, Math.min(14, width(c) / 3))
 const trimmable = (c: SeqClipView) => c.kind !== 'image'
 
@@ -99,7 +117,8 @@ function apply(d: Drag) {
   }
   let dt = dx / props.pps
   if (d.mode === 'left') {
-    sequenceActions.setTrim(c.id, Math.min(c.trimEnd - MIN_CLIP_LENGTH, Math.max(0, c.trimStart + dt)), c.trimEnd)
+    const start = Math.min(c.trimEnd - MIN_CLIP_LENGTH, Math.max(0, c.trimStart + dt))
+    preview.value = { id: c.id, edge: 'left', delta: c.trimStart - start, trim: { start, end: c.trimEnd } }
     return
   }
   // The right edge snaps with this clip's own end or with the end of the whole sequence (both move with it), whichever is
@@ -120,15 +139,15 @@ function apply(d: Drag) {
   if (c.kind === 'image') {
     const len = Math.min(MAX_IMAGE_LENGTH, Math.max(MIN_IMAGE_LENGTH, c.length + dt))
     used = len - c.length
-    sequenceActions.setLength(c.id, len)
+    preview.value = { id: c.id, edge: 'right', delta: used, length: len }
   } else {
     const out = Math.min(c.native, Math.max(c.trimStart + MIN_CLIP_LENGTH, c.trimEnd + dt))
     used = out - c.trimEnd
-    sequenceActions.setTrim(c.id, c.trimStart, out)
+    preview.value = { id: c.id, edge: 'right', delta: used, trim: { start: c.trimStart, end: out } }
   }
   guideFor([own0 + used, end0 + used], tg)
 }
-/** Ends the drag; a block move is committed (once) only when `commit` is set. */
+/** Ends the drag; the move or the previewed edge is applied (once) only when `commit` is set. */
 function finish(commit = false) {
   const d = drag
   if (!d) return
@@ -138,24 +157,26 @@ function finish(commit = false) {
   raf = 0
   window.removeEventListener('keydown', onEsc, true)
   const r = reorder.value
+  const p = preview.value
   dragging.value = null
   reorder.value = null
+  preview.value = null
   if (d.moved) emit('drag', false)
-  if (commit && d.mode === 'move' && r && r.index !== d.from) sequenceActions.moveTo(r.id, r.index)
+  if (!commit) return
+  if (d.mode === 'move') {
+    if (r && r.index !== d.from) sequenceActions.moveTo(r.id, r.index)
+  } else if (p) {
+    if (p.length !== undefined) sequenceActions.setLength(p.id, p.length)
+    else if (p.trim) sequenceActions.setTrim(p.id, p.trim.start, p.trim.end)
+  }
 }
 function onEsc(e: KeyboardEvent) {
   if (e.key !== 'Escape' || !drag) return
   e.preventDefault()
   e.stopPropagation()
   const d = drag
-  const o = d.orig
   finish()
   release(d)
-  // An edge drag already changed the clip: put the values from its start back.
-  if (d.moved && o) {
-    if ('length' in o) sequenceActions.setLength(d.clip.id, o.length)
-    else sequenceActions.setTrim(d.clip.id, o.trimStart, o.trimEnd)
-  }
 }
 function release(d: Drag) {
   try {
@@ -173,8 +194,6 @@ function begin(e: PointerEvent, c: SeqClipView, mode: Mode, el: HTMLElement) {
   const left = el.getBoundingClientRect().left
   drag = { mode, clip: c, pid: e.pointerId, el, x0: e.clientX, lastX: e.clientX, moved: false, alt: e.altKey, end0: clips.value.reduce((m, x) => Math.max(m, x.start + x.length), 0), t0: c.start + (e.clientX - left) / props.pps, from: clips.value.findIndex((x) => x.id === c.id) }
   window.addEventListener('keydown', onEsc, true)
-  const g = c.kind === 'image' ? { length: c.length } : { trimStart: c.trimStart, trimEnd: c.trimEnd }
-  drag.orig = g
 }
 /** A press on a handle: the edge drag. */
 function down(e: PointerEvent, c: SeqClipView, mode: 'left' | 'right') {
@@ -227,7 +246,7 @@ onBeforeUnmount(() => finish())
 
 const blockStyle = (c: SeqClipView) => {
   const r = reorder.value
-  const base = { left: `${c.start * props.pps}px`, width: `${width(c)}px`, height: `${props.height - 8}px` }
+  const base = { left: `${startOf(c) * props.pps}px`, width: `${width(c)}px`, height: `${props.height - 8}px` }
   return r && r.id === c.id ? { ...base, transform: `translateX(${r.dx}px)`, zIndex: 9, opacity: 0.8 } : base
 }
 
@@ -241,6 +260,7 @@ const tip = (i: number) => {
   const t = transitions.value[i]
   return t ? `${LABEL[t.kind]}${t.kind === 'cut' ? '' : ` ${t.effective.toFixed(1)} s`}` : ''
 }
+const allMatch = (t: { kind: TransitionKind; duration: number }) => transitions.value.every((x) => x.kind === t.kind && Math.abs(x.duration - t.duration) < 1e-6)
 const hasTransitions = computed(() => transitions.value.length > 0)
 </script>
 
@@ -264,7 +284,7 @@ const hasTransitions = computed(() => transitions.value.length > 0)
       @lostpointercapture="lost"
       @keydown.enter.prevent="emit('select', c.id)"
     >
-      <ThumbStrip :thumbs="thumbs.get(c.id) ?? null" :width="width(c)" :height="height - 10" :pps="pps" :t0="c.kind === 'image' ? null : c.trimStart" />
+      <ThumbStrip :thumbs="thumbs.get(c.id) ?? null" :width="width(c)" :height="height - 10" :pps="pps" :t0="c.kind === 'image' ? null : preview?.id === c.id && preview.trim ? preview.trim.start : c.trimStart" />
       <div class="pointer-events-none absolute inset-y-0 flex items-center gap-1 overflow-hidden px-2 text-[11px] font-medium" :style="{ left: trimmable(c) ? `${grab(c)}px` : 0, right: `${grab(c)}px` }">
         <ImageIcon v-if="c.kind === 'image'" class="size-3 shrink-0 opacity-70" aria-hidden="true" />
         <Film v-else class="size-3 shrink-0 opacity-70" aria-hidden="true" />
@@ -275,7 +295,7 @@ const hasTransitions = computed(() => transitions.value.length > 0)
         class="pointer-events-none absolute left-1/2 top-1/2 z-[3] -translate-x-1/2 -translate-y-1/2 rounded bg-background/90 px-1.5 py-0.5 text-[10px] tabular-nums shadow-sm"
         aria-hidden="true"
       >
-        {{ formatTime(c.length, 1) }}
+        {{ formatTime(lenOf(c), 1) }}
       </span>
       <div
         v-if="trimmable(c)"
@@ -301,7 +321,7 @@ const hasTransitions = computed(() => transitions.value.length > 0)
     <div v-if="lineX !== null" class="pointer-events-none absolute inset-y-0 z-[11] w-0.5 -translate-x-1/2 rounded-full bg-primary" :style="{ left: `${lineX}px` }" aria-hidden="true" />
 
     <template v-if="hasTransitions">
-      <div v-for="t in transitions" :key="t.index" class="absolute top-0 z-10 flex -translate-x-1/2" :style="{ left: `${t.at * pps}px` }">
+      <div v-for="t in transitions" :key="t.index" class="absolute top-0 z-10 flex -translate-x-1/2" :style="{ left: `${(t.at + shiftAt(t.at)) * pps}px` }">
         <ElfPopover>
           <ElfTooltip>
             <ElfTooltipTrigger as-child>
@@ -347,6 +367,7 @@ const hasTransitions = computed(() => transitions.value.length > 0)
               />
               <output class="w-10 shrink-0 text-right text-xs tabular-nums">{{ t.kind === 'cut' ? '-' : `${t.effective.toFixed(1)}s` }}</output>
             </div>
+            <ElfButton v-if="transitions.length > 1" variant="ghost" size="sm" class="h-7 justify-self-start px-2 text-xs" :disabled="locked || allMatch(t)" @click="sequenceActions.setAllTransitions(t.kind, t.duration)">Apply to all</ElfButton>
           </ElfPopoverContent>
         </ElfPopover>
       </div>

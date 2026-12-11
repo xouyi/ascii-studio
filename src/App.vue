@@ -24,7 +24,7 @@ import { useRecentSidebar } from './composables/useRecentSidebar'
 import { MAX_PROJECT_FILE, type Project, type ProjectKind } from './ascii/projects'
 import { currentProjectId, loadAudioFiles, loadClipFiles, loadProjectFile, projects, refreshProjects, removeProject, saveCurrent, trackFile, type AudioSnapshot, type SequenceSnapshot } from './composables/useProjects'
 import { forgetSequenceSound, SequenceSource } from './ascii/sequence'
-import { boundaryTime, cleanImageLength, cleanTransition, clipLength, clipSourceIn, cloneSequence, defaultTransition, MAX_SEQ_CLIPS, MIN_CLIP_LENGTH, MIN_IMAGE_LENGTH, type SeqClipSpec, type SeqKind, type SequenceSpec, type TransitionKind } from './ascii/sequenceTimeline'
+import { boundaryTime, cleanImageLength, cleanTransition, clipLength, clipSourceIn, cloneSequence, defaultTransition, layoutSequence, MAX_SEQ_CLIPS, MIN_CLIP_LENGTH, MIN_IMAGE_LENGTH, type SeqClipSpec, type SeqKind, type SequenceSpec, type TransitionKind } from './ascii/sequenceTimeline'
 import { sequenceHandlers, sequenceState } from './composables/useSequence'
 import { exportText } from './ascii/export'
 import { cleanStillLength, decodeAudioFile, isAudioFile, newId, stillLength, viewPcm, type Pcm, type TrimAnchors } from './ascii/audio'
@@ -1185,6 +1185,50 @@ function setClipTransition(index: number, kind: TransitionKind, duration: number
   commitSequence()
 }
 
+/** One length for every picture so the sequence ends with the audio. Transitions overlap clips and depend on the lengths, so it iterates. */
+function spreadToAudio() {
+  const end = audioEndTime.value
+  if (!seqEditable() || !(end > 0)) return
+  const clips = edit.seq!.clips
+  const pics = clips.filter((c) => c.kind === 'image')
+  if (pics.length === 0) return
+  const after = clips.map((c) => c.after)
+  const totalOf = (lens: number[]) => layoutSequence(lens, after).total
+  const current = clips.map((c) => clipLength(c, seqRuntime.get(c.id)?.source.duration ?? 0))
+  const err0 = Math.abs(end - totalOf(current))
+  const withLen = (len: number) => clips.map((c, i) => (c.kind === 'image' ? len : current[i]!))
+  let len = cleanImageLength(pics.reduce((s, c) => s + clipLength(c, 0), 0) / pics.length)
+  for (let i = 0; i < 20; i++) {
+    const err = end - totalOf(withLen(len))
+    if (Math.abs(err) < 0.001) break
+    const next = cleanImageLength(len + err / pics.length)
+    if (next === len) break
+    len = next
+  }
+  const err1 = Math.abs(end - totalOf(withLen(len)))
+  // Out of reach (clamped): the best effort only counts when it gets closer than now.
+  if (err1 >= 0.001 && err1 >= err0) return
+  if (pics.every((c) => clipLength(c, 0) === len)) return
+  for (const c of pics) c.length = len
+  commitSequence()
+}
+function setAllLengths(seconds: number) {
+  if (!seqEditable() || !Number.isFinite(seconds)) return
+  const len = cleanImageLength(seconds)
+  const pics = edit.seq!.clips.filter((c) => c.kind === 'image' && clipLength(c, 0) !== len)
+  if (pics.length === 0) return
+  for (const c of pics) c.length = len
+  commitSequence()
+}
+function setAllTransitions(kind: TransitionKind, duration: number) {
+  if (!seqEditable()) return
+  const t = cleanTransition({ kind, duration })
+  const list = edit.seq!.clips.slice(0, -1).filter((c) => c.after.kind !== t.kind || c.after.duration !== t.duration)
+  if (list.length === 0) return
+  for (const c of list) c.after = { ...t }
+  commitSequence()
+}
+
 function onCrop(crop: CropSpec) {
   // Replaced, not merged: a free crop's size must not linger on a fixed ratio.
   edit.crop = cleanCrop(crop)
@@ -1413,6 +1457,9 @@ onMounted(() => {
   sequenceHandlers.setLength = setClipLength
   sequenceHandlers.setTrim = setClipTrim
   sequenceHandlers.setTransition = setClipTransition
+  sequenceHandlers.spreadToAudio = spreadToAudio
+  sequenceHandlers.setAllLengths = setAllLengths
+  sequenceHandlers.setAllTransitions = setAllTransitions
   sequenceHandlers.soundReady = soundReady
   sequenceHandlers.fileOf = (id) => (id === null ? baseFile : (seqRuntime.get(id)?.file ?? null))
   frameHandlers.set = setFrame

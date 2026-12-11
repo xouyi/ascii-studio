@@ -51,6 +51,9 @@ export const sequenceHandlers: {
   setLength?: (id: string, seconds: number) => void
   setTrim?: (id: string, start: number, end: number) => void
   setTransition?: (index: number, kind: TransitionKind, duration: number) => void
+  spreadToAudio?: () => void
+  setAllLengths?: (seconds: number) => void
+  setAllTransitions?: (kind: TransitionKind, duration: number) => void
   /** Resolves when the sound of the open source is decoded / built (exports wait for it). */
   soundReady?: () => Promise<void>
   /** The loaded file of a clip (null = the single open file); null when there is none. */
@@ -89,6 +92,18 @@ export const sequenceActions = {
   },
   setTransition(index: number, kind: TransitionKind, duration: number): void {
     sequenceHandlers.setTransition?.(index, kind, duration)
+  },
+  /** Every picture gets one length so the whole sequence ends where the audio ends (one undo step). */
+  spreadToAudio(): void {
+    sequenceHandlers.spreadToAudio?.()
+  },
+  /** Every picture gets this length (one undo step). */
+  setAllLengths(seconds: number): void {
+    sequenceHandlers.setAllLengths?.(seconds)
+  },
+  /** Every boundary gets this transition (one undo step). */
+  setAllTransitions(kind: TransitionKind, duration: number): void {
+    sequenceHandlers.setAllTransitions?.(kind, duration)
   },
   /** The loaded file of a clip (null = the single open file), for thumbnails; null when unset. */
   fileOf(id: string | null): File | null {

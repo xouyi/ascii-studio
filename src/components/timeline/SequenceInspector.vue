@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ElfButton, ElfInput } from '@xouyi/elfui'
+import { ElfButton, ElfInput, ElfTooltip, ElfTooltipContent, ElfTooltipTrigger } from '@xouyi/elfui'
 import { ChevronLeft, ChevronRight, Copy, RotateCcw, Scissors, Trash2 } from '@lucide/vue'
 import { MAX_IMAGE_LENGTH, MIN_IMAGE_LENGTH } from '../../ascii/sequenceTimeline'
 import { sequenceActions, sequenceState, type SeqClipView } from '../../composables/useSequence'
@@ -27,6 +27,11 @@ const fitLength = computed(() => {
 function fit() {
   if (fitLength.value !== null) sequenceActions.setLength(props.clip.id, fitLength.value)
 }
+const pictures = computed(() => sequenceState.clips.value.filter((c) => c.kind === 'image'))
+const allSame = computed(() => pictures.value.every((c) => Math.abs(c.length - props.clip.length) < 0.0005))
+const seqEnd = computed(() => sequenceState.clips.value.reduce((m, c) => Math.max(m, c.start + c.length), 0))
+/** Spread has something to do: audio exists and the pictures differ or the end is off. */
+const canSpread = computed(() => audioEndTime.value > 0 && pictures.value.length > 0 && (!allSame.value || Math.abs(seqEnd.value - audioEndTime.value) >= 0.002))
 const latest = () => sequenceState.clips.value.find((c) => c.id === props.clip.id) ?? props.clip
 
 /** Applies a typed number; whatever was typed, the field then shows what is really used. */
@@ -71,7 +76,23 @@ function dup() {
         @change="onLength"
       />
       <span class="shrink-0 text-muted-foreground">s</span>
+      <ElfTooltip>
+        <ElfTooltipTrigger as-child>
+          <span class="inline-flex">
+            <ElfButton variant="ghost" size="sm" class="h-7 shrink-0 px-2 text-xs" :disabled="allSame || locked" @click="sequenceActions.setAllLengths(clip.length)">All</ElfButton>
+          </span>
+        </ElfTooltipTrigger>
+        <ElfTooltipContent>Give every picture this length</ElfTooltipContent>
+      </ElfTooltip>
       <ElfButton variant="ghost" size="sm" class="h-7 shrink-0 px-2 text-xs" :disabled="fitLength === null || locked" @click="fit">Fit to audio</ElfButton>
+      <ElfTooltip>
+        <ElfTooltipTrigger as-child>
+          <span class="inline-flex">
+            <ElfButton variant="ghost" size="sm" class="h-7 shrink-0 px-2 text-xs" :disabled="!canSpread || locked" @click="sequenceActions.spreadToAudio()">Spread all</ElfButton>
+          </span>
+        </ElfTooltipTrigger>
+        <ElfTooltipContent>Same length for every picture, ending with the audio</ElfTooltipContent>
+      </ElfTooltip>
     </template>
     <template v-else>
       <span class="shrink-0 text-muted-foreground">Trim</span>
