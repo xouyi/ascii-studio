@@ -1,15 +1,19 @@
 <script setup lang="ts">
 import { useId } from 'vue'
 import { ElfLabel, ElfSelect, ElfSelectContent, ElfSelectItem, ElfSelectTrigger, ElfSelectValue } from '@xouyi/elfui'
+import HintButton from './HintButton.vue'
 
 const model = defineModel<string>({ required: true })
-defineProps<{ label: string; options: { value: string; label: string }[] }>()
+defineProps<{ label: string; options: { value: string; label: string }[]; hint?: string }>()
 const id = useId()
 </script>
 
 <template>
   <div class="grid gap-2">
-    <ElfLabel :for="id">{{ label }}</ElfLabel>
+    <span class="flex min-w-0 items-center gap-1.5">
+      <ElfLabel :for="id">{{ label }}</ElfLabel>
+      <HintButton v-if="hint" :hint="hint" :label="label" />
+    </span>
     <ElfSelect v-model="model">
       <ElfSelectTrigger :id="id" class="w-full max-lg:h-10">
         <ElfSelectValue />
