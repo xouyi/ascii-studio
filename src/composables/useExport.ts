@@ -1,0 +1,246 @@
+import { ref, watch } from 'vue'
+import { toast } from '@xouyi/elfui'
+import { baseName, canExportAudio, copyImage, copyText, DEFAULT_VIDEO_QUALITY, downloadBlob, ExportAbort, exportGif, exportPng, exportText, isVideoQuality, recordVideo, type VideoQuality } from '../ascii/export'
+import { exportHtml, exportSvg } from '../ascii/exportMarkup'
+import type { Settings } from '../ascii/settings'
+import type { FrameSource } from '../ascii/source'
+import { whenSoundReady } from './useSequence'
+import { captureSettingsAt, currentMix, effectiveSettings, ensureAnalysis, hasAudio, timeVarying } from './useAudioTimeline'
+import { activePreset } from './useFrame'
+
+// Export state shared by the Export tab and the keyboard shortcuts, so both respect "one export at a time".
+
+const SCALE_KEY = 'ascii-studio:export-scale'
+const AUDIO_KEY = 'ascii-studio:export-audio'
+export const SCALE_OPTIONS = [
+  { value: '1', label: '1x' },
+  { value: '2', label: '2x' },
+  { value: '3', label: '3x' },
+  { value: '4', label: '4x' },
+]
+
+function loadScale(): string {
+  try {
+    const v = localStorage.getItem(SCALE_KEY)
+    if (v && SCALE_OPTIONS.some((o) => o.value === v)) return v
+  } catch {
+    /* storage may be unavailable */
+  }
+  return '2'
+}
+
+export type ExportKind = 'png' | 'txt' | 'html' | 'svg' | 'copyhtml' | 'copy' | 'image' | 'video' | 'gif'
+
+export const scale = ref(loadScale())
+export const busy = ref<ExportKind | null>(null)
+export const progress = ref(0)
+let abort: AbortController | null = null
+
+watch(scale, (v) => {
+  try {
+    localStorage.setItem(SCALE_KEY, v)
+  } catch {
+    /* storage may be unavailable */
+  }
+})
+
+export const signal = () => abort?.signal
+export const cancelExport = () => abort?.abort()
+
+function fail(e: unknown, fallback: string) {
+  if (e instanceof ExportAbort) {
+    toast.info('Export cancelled.')
+    return
+  }
+  toast.error(fallback, { description: e instanceof Error ? e.message : undefined })
+}
+
+export async function run<T>(kind: ExportKind, job: () => Promise<T>, errorText: string): Promise<T | undefined> {
+  if (busy.value) return undefined
+  busy.value = kind
+  progress.value = 0
+  abort = new AbortController()
+  try {
+    return await job()
+  } catch (e) {
+    fail(e, errorText)
+    return undefined
+  } finally {
+    busy.value = null
+    abort = null
+  }
+}
+
+/** `opts.name` replaces the file name and `opts.quiet` skips the success toast (the caller reports). Resolves true when the file was handed to the browser. */
+export async function downloadPng(src: FrameSource, s: Settings, opts: { name?: string; quiet?: boolean } = {}): Promise<boolean> {
+  s = effectiveSettings(s, src.time) // what is on screen at the current time
+  const blob = await run('png', () => exportPng(src, s, Number(scale.value), activePreset.value, watermark.value), 'Could not create the PNG.')
+  if (!blob) return false
+  downloadBlob(blob, opts.name ?? `${baseName(src)}.png`)
+  if (!opts.quiet) toast.success('PNG downloaded.')
+  return true
+}
+
+export async function downloadText(src: FrameSource, s: Settings) {
+  s = effectiveSettings(s, src.time) // what is on screen at the current time
+  const text = await run('txt', async () => exportText(src, s), 'Could not create the text.')
+  if (text !== undefined) {
+    downloadBlob(new Blob([text], { type: 'text/plain;charset=utf-8' }), `${baseName(src)}.txt`)
+    toast.success('Text file downloaded.')
+  }
+}
+
+export async function downloadHtml(src: FrameSource, s: Settings) {
+  s = effectiveSettings(s, src.time) // what is on screen at the current time
+  const html = await run('html', async () => exportHtml(src, s), 'Could not create the HTML.')
+  if (html !== undefined) {
+    downloadBlob(new Blob([html], { type: 'text/html;charset=utf-8' }), `${baseName(src)}.html`)
+    toast.success('HTML file downloaded.')
+  }
+}
+
+export async function downloadSvg(src: FrameSource, s: Settings) {
+  s = effectiveSettings(s, src.time) // what is on screen at the current time
+  const svg = await run('svg', async () => exportSvg(src, s), 'Could not create the SVG.')
+  if (svg !== undefined) {
+    downloadBlob(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${baseName(src)}.svg`)
+    toast.success('SVG file downloaded.')
+  }
+}
+
+export async function copyHtml(src: FrameSource, s: Settings) {
+  s = effectiveSettings(s, src.time) // what is on screen at the current time
+  await run('copyhtml', async () => {
+    await copyText(exportHtml(src, s))
+    toast.success('HTML copied to the clipboard.')
+  }, 'Could not copy the HTML.')
+}
+
+export async function copyAscii(src: FrameSource, s: Settings) {
+  s = effectiveSettings(s, src.time) // what is on screen at the current time
+  await run('copy', async () => {
+    await copyText(exportText(src, s))
+    toast.success('Text copied to the clipboard.')
+  }, 'Could not copy the text.')
+}
+
+export async function copyPicture(src: FrameSource, s: Settings) {
+  s = effectiveSettings(s, src.time) // what is on screen at the current time
+  await run('image', async () => {
+    await copyImage(exportPng(src, s, Number(scale.value), activePreset.value, watermark.value))
+    toast.success('Image copied to the clipboard.')
+  }, 'Could not copy the image.')
+}
+
+/** Whether video exports carry the sound (the mix of the video's own sound and the added clips). Remembered between visits. */
+export const includeAudio = ref(loadAudio())
+function loadAudio(): boolean {
+  try {
+    return localStorage.getItem(AUDIO_KEY) !== '0'
+  } catch {
+    return true
+  }
+}
+watch(includeAudio, (v) => {
+  try {
+    localStorage.setItem(AUDIO_KEY, v ? '1' : '0')
+  } catch {
+    /* storage may be unavailable */
+  }
+})
+
+const WATERMARK_KEY = 'ascii-studio:export-watermark'
+/** Whether PNG, copied image, GIF and MP4 exports carry the "made with" credit in the corner. On by default; remembered between visits. */
+export const watermark = ref(loadWatermark())
+function loadWatermark(): boolean {
+  try {
+    return localStorage.getItem(WATERMARK_KEY) !== '0'
+  } catch {
+    return true
+  }
+}
+watch(watermark, (v) => {
+  try {
+    localStorage.setItem(WATERMARK_KEY, v ? '1' : '0')
+  } catch {
+    /* storage may be unavailable */
+  }
+})
+
+const QUALITY_KEY = 'ascii-studio:export-quality'
+/** Bitrate tier of video exports. Remembered between visits. */
+export const videoQuality = ref<VideoQuality>(loadQuality())
+function loadQuality(): VideoQuality {
+  try {
+    const v = localStorage.getItem(QUALITY_KEY)
+    if (isVideoQuality(v)) return v
+  } catch {
+    /* storage may be unavailable */
+  }
+  return DEFAULT_VIDEO_QUALITY
+}
+watch(videoQuality, (v) => {
+  try {
+    localStorage.setItem(QUALITY_KEY, v)
+  } catch {
+    /* storage may be unavailable */
+  }
+})
+
+// ---- Video and GIF of the open project (the Export tab and the header menu share these).
+
+
+/**
+ * Everything the export needs from the audio state, frozen in one tick: waits for the analysis when Audio FX are on
+ * (an export is never silently unmodulated), then takes the mix and the look-over-time function together.
+ */
+async function freeze(s: Settings, withSound: boolean) {
+  // The video's own sound may still be decoding (a sequence builds one from all its clips); the mix must have it.
+  await whenSoundReady()
+  if (!(await ensureAnalysis())) throw new Error('The sound analysis for Audio FX did not finish. Try again.')
+  return { mix: withSound ? currentMix() : null, settingsAt: timeVarying() ? captureSettingsAt(s) : undefined }
+}
+
+/** Saves the clip as MP4 (with the project's sound when it has some and "Include sound" is on) at the current frame's size. */
+export async function saveVideoNow(src: FrameSource, s: Settings) {
+  await whenSoundReady() // hasAudio below must know the video's sound
+  const wantAudio = canExportAudio() && hasAudio.value && includeAudio.value
+  const frame = activePreset.value
+  const res = await run('video', async () => {
+    const { mix, settingsAt } = await freeze(s, wantAudio)
+    return recordVideo(src, s, Number(scale.value), {
+      onProgress: (p) => (progress.value = p),
+      signal: signal(),
+      audio: !!mix,
+      mix,
+      settingsAt,
+      quality: videoQuality.value,
+      frame,
+      watermark: watermark.value,
+    })
+  }, 'Could not record the video.')
+  if (res) {
+    downloadBlob(res.blob, `${baseName(src)}.${res.ext}`)
+    toast.success(`Video downloaded (${res.ext.toUpperCase()}${res.audio ? ', with sound' : ''}).`)
+    if (wantAudio && !res.audio) toast.info('No sound was added: this browser could not encode the audio.')
+    for (const n of res.notes) toast.info(n)
+  }
+}
+
+export async function saveGifNow(src: FrameSource, s: Settings) {
+  const frame = activePreset.value
+  const blob = await run('gif', async () => {
+    const { settingsAt } = await freeze(s, false)
+    return exportGif(src, s, Number(scale.value), {
+      onProgress: (p) => (progress.value = p),
+      signal: signal(),
+      settingsAt,
+      frame,
+      watermark: watermark.value,
+    })
+  }, 'Could not create the GIF.')
+  if (blob) {
+    downloadBlob(blob, `${baseName(src)}.gif`)
+    toast.success('GIF downloaded.')
+  }
+}

@@ -1,0 +1,17 @@
+@import 'tailwindcss';
+@import '@xouyi/elfui/styles.css';
+@import '@xouyi/elfui/themes/darkelf.css';
+
+/* Timeline track colours: Look regions are orange, Audio FX regions are purple (bg-track-look, text-track-fx, ...). */
+@theme {
+  --color-track-look: oklch(0.76 0.16 62);
+  --color-track-fx: oklch(0.68 0.19 300);
+}
+
+html, body, #app { min-height: 100%; }
+body {
+  margin: 0;
+  background: var(--elf-background);
+  color: var(--elf-foreground);
+  overflow-x: hidden;
+}

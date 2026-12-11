@@ -1,0 +1,81 @@
+<script setup lang="ts">
+import { computed, nextTick, ref } from 'vue'
+import { ElfButton, ElfTabs, ElfTabsContent, ElfTabsList, ElfTabsTrigger } from '@xouyi/elfui'
+import type { Settings } from '../ascii/settings'
+import type { FrameSource } from '../ascii/source'
+import { activeFxRegion, baseLook, clearRegionSelection, editingFxRegion, editingLookRegion, effectiveRegionEnd, hasAudio, timelineDuration } from '../composables/useAudioTimeline'
+import { settingsTab, type SettingsTab } from '../composables/useSettingsTab'
+import { formatTime } from './timeline/timelineMath'
+import AppearanceTab from './AppearanceTab.vue'
+import ExportTab from './ExportTab.vue'
+import PresetsTab from './PresetsTab.vue'
+import ReactiveTab from './ReactiveTab.vue'
+import RegionTiming from './RegionTiming.vue'
+
+const settings = defineModel<Settings>({ required: true })
+defineProps<{ source: FrameSource | null }>()
+
+/** Audio FX can only do something when the project has a timeline or sound (a still with sound has one too). */
+const bar = ref<HTMLElement | null>(null)
+const audioFx = computed(() => timelineDuration.value > 0 || hasAudio.value)
+/** The shown tab: Audio FX falls back to Look while it is unavailable, without touching the stored choice. */
+const active = computed({
+  get: (): SettingsTab => (settingsTab.value === 'audiofx' && !audioFx.value ? 'look' : settingsTab.value),
+  set: (v: string) => {
+    settingsTab.value = v as SettingsTab
+    // A new tab starts at its top, not at the scroll position of the one before.
+    void nextTick(() => bar.value?.closest('aside')?.scrollTo({ top: 0 }))
+  },
+})
+
+/**
+ * What the tab edits, shown on the tabs where it matters. Look / Presets (timeline projects): the selected look region (with
+ * Done) or the base look. Audio FX: the selected region (with Done) or the one under the playhead; nothing when there is none.
+ */
+const banner = computed(() => {
+  const range = (r: { start: number; end: number; toEnd: boolean }) => `${formatTime(r.start, 1)} – ${formatTime(effectiveRegionEnd(r), 1)}`
+  if (active.value === 'audiofx') {
+    const r = activeFxRegion.value
+    return r ? { look: false, done: editingFxRegion.value !== null, text: r.name ? `${r.name} · ${range(r)}` : `Audio FX region · ${range(r)}` } : null
+  }
+  if (active.value !== 'presets' && active.value !== 'look') return null
+  const r = editingLookRegion.value
+  if (r) return { look: true, done: true, text: r.name ? `${r.name} · ${range(r)}` : `Look region · ${range(r)}` }
+  return timelineDuration.value > 0 ? { look: true, done: false, text: 'Base look · whole video' } : null
+})
+</script>
+
+<template>
+  <ElfTabs v-model="active" class="w-full">
+    <!-- Stays at the top of the scrolling panel. Sticky offsets are measured inside the panel's padding, so the bar is
+         pulled up by that padding (-top-3) to sit flush with the edge and hide what scrolls under it. -->
+    <div ref="bar" class="sticky -top-3 z-20 -mx-3 -mt-3 bg-background px-3 pt-3 pb-2">
+      <ElfTabsList aria-label="Setting groups" class="w-full max-lg:h-11">
+        <ElfTabsTrigger value="presets" class="flex-1">Presets</ElfTabsTrigger>
+        <ElfTabsTrigger value="look" class="flex-1">Look</ElfTabsTrigger>
+        <ElfTabsTrigger v-if="audioFx" value="audiofx" class="flex-1">Audio FX</ElfTabsTrigger>
+        <ElfTabsTrigger value="export" class="flex-1">Export</ElfTabsTrigger>
+      </ElfTabsList>
+      <div
+        v-if="banner"
+        class="mt-2 flex items-center gap-2 rounded-md border py-1 pl-2.5 text-xs"
+        :class="[banner.look ? 'border-track-look/50 bg-track-look/10' : 'border-track-fx/50 bg-track-fx/10', banner.done ? 'pr-1' : 'pr-2.5']"
+        role="status"
+      >
+        <span class="size-2 shrink-0 rounded-full" :class="banner.look ? 'bg-track-look' : 'bg-track-fx'" aria-hidden="true" />
+        <span class="min-w-0 flex-1 truncate">{{ banner.text }}</span>
+        <ElfButton v-if="banner.done" variant="ghost" size="sm" class="h-6 px-2 text-xs max-lg:h-9" @click="clearRegionSelection">Done</ElfButton>
+      </div>
+    </div>
+    <ElfTabsContent value="presets" class="pt-3"><PresetsTab v-model="settings" :source="source" /></ElfTabsContent>
+    <ElfTabsContent value="look" class="pt-2">
+      <RegionTiming v-if="editingLookRegion" kind="look" :region="editingLookRegion" class="mt-1" />
+      <AppearanceTab v-model="settings" />
+    </ElfTabsContent>
+    <ElfTabsContent v-if="audioFx" value="audiofx" class="pt-3">
+      <RegionTiming v-if="activeFxRegion" kind="fx" :region="activeFxRegion" />
+      <ReactiveTab />
+    </ElfTabsContent>
+    <ElfTabsContent value="export" class="pt-3"><ExportTab :source="source" :settings="baseLook ?? settings" /></ElfTabsContent>
+  </ElfTabs>
+</template>

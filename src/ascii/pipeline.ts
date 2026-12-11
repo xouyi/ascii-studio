@@ -1,0 +1,106 @@
+// Glue: source frame -> converter -> renderer, driven by Settings.
+
+import { fxHex } from './fx'
+import { Converter, EDGE_CHARS, type AsciiFrame, type ConvertOptions } from './convert'
+import { rampForSettings } from './charset'
+import { measureCharAspect, Renderer, type Layout, type RenderOptions } from './render'
+import { getFont, paletteStops, type Settings } from './settings'
+import type { FrameSource } from './source'
+
+export function buildOptions(s: Settings): { convert: ConvertOptions; render: RenderOptions } {
+  const font = getFont(s.fontId)
+  const shades = rampForSettings(s)
+  const edge = s.edgeMode !== 'off'
+  // With edge mode on, the edge glyphs follow the brightness ramp: they are drawn and exported like
+  // any glyph but never chosen by brightness.
+  const ramp = edge ? [...shades, ...EDGE_CHARS] : shades
+  const hue = s.hue ?? 0
+  const flash = s.flash ?? 0
+  const invertFlash = s.invertFlash ?? 0
+  const colorFx = hue > 0 || flash > 0 || invertFlash > 0
+  // Mono text has one colour (also used directly by the text-based exports): the effect goes into it here, once.
+  const monoFx = colorFx && s.colorMode === 'mono'
+  const zoom = s.zoom ?? 0
+  const shake = s.shake ?? 0
+  const rgbSplit = s.rgbSplit ?? 0
+  const glowSpread = s.glowSpread ?? 0
+  return {
+    convert: {
+      cols: s.cols,
+      charAspect: measureCharAspect(font.family, s.bold),
+      rampLength: shades.length,
+      ...(edge ? { edge: { mode: s.edgeMode === 'only' ? 'only' : 'over', strength: s.edgeStrength, glyphBase: shades.length } } : {}),
+      brightness: s.brightness,
+      contrast: s.contrast,
+      gamma: s.gamma,
+      saturation: s.saturation,
+      invert: s.invert,
+      dither: s.dither,
+    },
+    render: {
+      ramp,
+      ...(edge ? { edgeFrom: shades.length } : {}),
+      invert: s.invert,
+      fontFamily: font.family,
+      fontSize: s.fontSize,
+      bold: s.bold,
+      colorMode: s.colorMode,
+      monoColor: monoFx ? fxHex(s.monoColor, { hue, flash, invertFlash }) : s.monoColor,
+      paletteStops: paletteStops(s),
+      minBrightness: s.minBrightness,
+      vivid: s.vivid,
+      // The background follows the colour effects (a flash lights the whole picture, not only the glyphs).
+      bgColor: colorFx ? fxHex(s.bgColor, { hue, flash, invertFlash }) : s.bgColor,
+      transparentBg: s.transparentBg,
+      glow: s.glow,
+      // Effect fields only exist while an effect is on, so an unmodulated look builds exactly the options it always did.
+      ...(glowSpread > 0 ? { glowSpread } : {}),
+      ...(colorFx && !monoFx ? { hue, flash, invertFlash } : {}),
+      ...(zoom > 0 || shake > 0 || rgbSplit > 0 ? { fx: { zoom, shake, rgbSplit, shakeTime: s.fxTime ?? 0 } } : {}),
+    },
+  }
+}
+
+export class AsciiPipeline {
+  readonly converter = new Converter()
+  readonly renderer: Renderer
+  frame: AsciiFrame | null = null
+  ramp: string[] = [' ']
+  layout: Layout = { width: 0, height: 0, cellW: 0, cellH: 0 }
+
+  constructor(readonly canvas: HTMLCanvasElement) {
+    this.renderer = new Renderer(canvas)
+  }
+
+  options(s: Settings): { convert: ConvertOptions; render: RenderOptions } {
+    return buildOptions(s)
+  }
+
+  /** Frees the canvas memory of the converter and the renderer (the output canvas included). */
+  dispose() {
+    this.converter.dispose()
+    this.renderer.dispose()
+    this.canvas.width = this.canvas.height = 0
+    this.frame = null
+  }
+
+  /** Converts the source's current frame and draws it. Returns the canvas layout. */
+  process(
+    source: FrameSource | Pick<FrameSource, 'width' | 'height' | 'draw' | 'frameId'>,
+    s: Settings,
+    scale: number | ((natural: Layout) => number),
+  ): Layout {
+    const o = this.options(s)
+    this.ramp = o.render.ramp
+    this.frame = this.converter.convert(source, o.convert)
+    let k: number
+    if (typeof scale === 'function') {
+      k = scale(this.renderer.computeLayout(this.frame, o.render, 1))
+      k = Math.min(k, this.renderer.maxScale(this.frame, o.render))
+    } else {
+      k = scale
+    }
+    this.layout = this.renderer.render(this.frame, o.render, k)
+    return this.layout
+  }
+}

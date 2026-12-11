@@ -1,0 +1,32 @@
+{
+  "name": "ascii-studio",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc -b && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@lucide/vue": "^1.89.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "@xouyi/elfui": "^1.2.0",
+    "gifenc": "^1.0.3",
+    "gifuct-js": "^2.1.2",
+    "mp4-muxer": "^5.2.2",
+    "tailwindcss": "^4.3.5",
+    "vue": "^3.5.47"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@unovis/ts": "^1.8.1",
+    "@unovis/vue": "^1.8.1",
+    "@vitejs/plugin-vue": "^6.1.1",
+    "embla-carousel-autoplay": "^8.6.0",
+    "embla-carousel-vue": "^8.6.0",
+    "typescript": "5",
+    "vite": "^8.4.2",
+    "vue-tsc": "^3.4.1"
+  }
+}
