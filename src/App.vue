@@ -24,7 +24,7 @@ import { useRecentSidebar } from './composables/useRecentSidebar'
 import { MAX_PROJECT_FILE, type Project, type ProjectKind } from './ascii/projects'
 import { currentProjectId, loadAudioFiles, loadClipFiles, loadProjectFile, projects, refreshProjects, removeProject, saveCurrent, trackFile, type AudioSnapshot, type SequenceSnapshot } from './composables/useProjects'
 import { forgetSequenceSound, SequenceSource } from './ascii/sequence'
-import { boundaryTime, cleanImageLength, cleanTransition, clipLength, clipSourceIn, cloneSequence, defaultTransition, layoutSequence, MAX_SEQ_CLIPS, MIN_CLIP_LENGTH, MIN_IMAGE_LENGTH, type SeqClipSpec, type SeqKind, type SequenceSpec, type TransitionKind } from './ascii/sequenceTimeline'
+import { boundaryTime, cleanImageLength, cleanMotion, cleanTransition, clipLength, clipSourceIn, cloneSequence, defaultTransition, layoutSequence, MAX_SEQ_CLIPS, MIN_CLIP_LENGTH, MIN_IMAGE_LENGTH, type SeqClipSpec, type SeqKind, type SeqMotion, type SequenceSpec, type TransitionKind } from './ascii/sequenceTimeline'
 import { sequenceHandlers, sequenceState } from './composables/useSequence'
 import { exportText } from './ascii/export'
 import { cleanStillLength, decodeAudioFile, isAudioFile, newId, stillLength, viewPcm, type Pcm, type TrimAnchors } from './ascii/audio'
@@ -757,6 +757,7 @@ function syncSeqState() {
       trimStart: c.trim?.start ?? 0,
       trimEnd: c.trim?.end ?? native,
       trimmed: !!c.trim,
+      motion: c.motion ?? 'none',
     }
   })
   sequenceState.transitions.value = L.d.map((d, i) => ({ index: i, kind: spec.clips[i]!.after.kind, duration: spec.clips[i]!.after.duration, effective: d, at: boundaryTime(L, i) }))
@@ -779,7 +780,9 @@ function sequenceSnapshot(): SequenceSnapshot | undefined {
 function fitClip(c: SeqClipSpec, source: FrameSource): SeqClipSpec {
   const kind = source.kind as SeqKind
   const trim = kind !== 'image' && c.trim ? fitTrim(c.trim, source) : null
-  return { ...c, kind, trim, length: kind === 'image' ? c.length : null }
+  const out: SeqClipSpec = { ...c, kind, trim, length: kind === 'image' ? c.length : null }
+  if (kind !== 'image') delete out.motion
+  return out
 }
 
 /** The sequence changed (edit.seq and the loaded clips are final): builds the new source, or goes back to one file. */
@@ -1224,6 +1227,26 @@ function setClipLength(id: string, seconds: number) {
   c.length = cleanImageLength(seconds)
   commitSequence()
 }
+function setClipMotion(id: string, motion: SeqMotion) {
+  if (!seqEditable()) return
+  const c = edit.seq!.clips.find((x) => x.id === id)
+  const m = cleanMotion(motion)
+  if (!c || c.kind !== 'image' || (c.motion ?? 'none') === m) return
+  if (m === 'none') delete c.motion
+  else c.motion = m
+  commitSequence()
+}
+function setAllClipMotions(motion: SeqMotion) {
+  if (!seqEditable()) return
+  const m = cleanMotion(motion)
+  const pics = edit.seq!.clips.filter((c) => c.kind === 'image' && (c.motion ?? 'none') !== m)
+  if (pics.length === 0) return
+  for (const c of pics) {
+    if (m === 'none') delete c.motion
+    else c.motion = m
+  }
+  commitSequence()
+}
 function setClipTrim(id: string, start: number, end: number) {
   if (!seqEditable() || !Number.isFinite(start) || !Number.isFinite(end)) return
   const c = edit.seq!.clips.find((x) => x.id === id)
@@ -1598,6 +1621,8 @@ onMounted(() => {
   sequenceHandlers.setTransition = setClipTransition
   sequenceHandlers.spreadToAudio = spreadToAudio
   sequenceHandlers.setAllLengths = setAllLengths
+  sequenceHandlers.setMotion = setClipMotion
+  sequenceHandlers.setAllMotions = setAllClipMotions
   sequenceHandlers.cutOnBeats = cutOnBeats
   sequenceHandlers.setAllTransitions = setAllTransitions
   sequenceHandlers.soundReady = soundReady

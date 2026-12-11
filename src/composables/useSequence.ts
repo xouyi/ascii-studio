@@ -1,5 +1,5 @@
 import { ref, shallowRef } from 'vue'
-import type { SeqKind, TransitionKind } from '../ascii/sequenceTimeline'
+import type { SeqKind, SeqMotion, TransitionKind } from '../ascii/sequenceTimeline'
 
 // The picture track's clips as the timeline shows them (module-level state, like useAudioTimeline). The app shell owns the
 // sequence and writes this state (see syncSeqState in App.vue); the timeline only reads it and calls the actions, which the
@@ -18,6 +18,8 @@ export interface SeqClipView {
   trimStart: number
   trimEnd: number
   trimmed: boolean
+  /** Pictures: the slow movement. */
+  motion: SeqMotion
 }
 export interface SeqTransitionView {
   /** Between clip `index` and `index + 1`. */
@@ -55,6 +57,8 @@ export const sequenceHandlers: {
   setTransition?: (index: number, kind: TransitionKind, duration: number) => void
   spreadToAudio?: () => void
   setAllLengths?: (seconds: number) => void
+  setMotion?: (id: string, motion: SeqMotion) => void
+  setAllMotions?: (motion: SeqMotion) => void
   cutOnBeats?: (every: number, beats: number[]) => void
   setAllTransitions?: (kind: TransitionKind, duration: number) => void
   /** Resolves when the sound of the open source is decoded / built (exports wait for it). */
@@ -111,6 +115,14 @@ export const sequenceActions = {
   /** Every picture gets this length (one undo step). */
   setAllLengths(seconds: number): void {
     sequenceHandlers.setAllLengths?.(seconds)
+  },
+  /** A picture's slow movement. */
+  setMotion(id: string, motion: SeqMotion): void {
+    sequenceHandlers.setMotion?.(id, motion)
+  },
+  /** Every picture gets this movement (one undo step). */
+  setAllMotions(motion: SeqMotion): void {
+    sequenceHandlers.setAllMotions?.(motion)
   },
   /** Pictures change on the beat, `every` beats per picture (engine seconds in `beats`; one undo step). */
   cutOnBeats(every: number, beats: number[]): void {

@@ -13,7 +13,7 @@
 import { clampClock, clockEnded, clockTime, type FrameSource } from './source'
 import { ENGINE_RATE, type Pcm } from './audio/types'
 import {
-  buildSequenceSound, clipLength, clipSourceIn, layoutSequence, segmentsAt,
+  buildSequenceSound, clipLength, clipSourceIn, layoutSequence, motionTransform, segmentsAt,
   type SeqClipSpec, type SeqLayout, type SeqSegment, type SeqSoundSource,
 } from './sequenceTimeline'
 
@@ -291,6 +291,14 @@ export class SequenceSource implements FrameSource {
       ctx.rect(0, 0, dw, dh)
       ctx.clip()
       ctx.translate((dw - w) / 2, (dh - h) / 2)
+      const spec = this.clips[s.index]!.spec
+      if (spec.kind === 'image' && spec.motion && spec.motion !== 'none') {
+        // Linear over the clip's whole length; scaled about the picture's own centre, so the frame stays covered.
+        const m = motionTransform(spec.motion, s.local / this.layout.lens[s.index]!)
+        ctx.translate(w / 2 + m.dx * w, h / 2)
+        ctx.scale(m.scale, m.scale)
+        ctx.translate(-w / 2, -h / 2)
+      }
       src.draw(ctx, w, h)
       ctx.restore()
     }

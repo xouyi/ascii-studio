@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ElfButton, ElfInput, ElfPopover, ElfPopoverContent, ElfPopoverTrigger, ElfTooltip, ElfTooltipContent, ElfTooltipTrigger } from '@xouyi/elfui'
-import { ChevronLeft, ChevronRight, Copy, RotateCcw, Scissors, Trash2 } from '@lucide/vue'
-import { MAX_IMAGE_LENGTH, MIN_IMAGE_LENGTH } from '../../ascii/sequenceTimeline'
+import { ElfButton, ElfDropdownMenu, ElfDropdownMenuContent, ElfDropdownMenuItem, ElfDropdownMenuRadioGroup, ElfDropdownMenuRadioItem, ElfDropdownMenuSeparator, ElfDropdownMenuTrigger, ElfInput, ElfPopover, ElfPopoverContent, ElfPopoverTrigger, ElfTooltip, ElfTooltipContent, ElfTooltipTrigger } from '@xouyi/elfui'
+import { ChevronLeft, ChevronRight, Copy, Move, RotateCcw, Scissors, Trash2 } from '@lucide/vue'
+import { MAX_IMAGE_LENGTH, MIN_IMAGE_LENGTH, SEQ_MOTIONS, type SeqMotion } from '../../ascii/sequenceTimeline'
 import { sequenceActions, sequenceState, type SeqClipView } from '../../composables/useSequence'
 import { beats } from '../../composables/useBeats'
 import { transport } from '../../composables/useAudioTimeline'
@@ -27,6 +27,7 @@ const pictures = computed(() => sequenceState.clips.value.filter((c) => c.kind =
 const allSame = computed(() => pictures.value.every((c) => Math.abs(c.length - props.clip.length) < 0.0005))
 /** Spread has something to do: audio exists and the pictures differ or the end is off. */
 const canSpread = computed(() => canSpreadFrom(props.clip))
+const motionLabel = computed(() => SEQ_MOTIONS.find((m) => m.value === props.clip.motion)?.label ?? 'None')
 const beatsOpen = ref(false)
 const canBeat = computed(() => beats.value.length >= 2)
 function cut(every: number) {
@@ -112,6 +113,25 @@ function dup() {
           </div>
         </ElfPopoverContent>
       </ElfPopover>
+      <ElfDropdownMenu>
+        <ElfTooltip>
+          <ElfTooltipTrigger as-child>
+            <span class="inline-flex">
+              <ElfDropdownMenuTrigger as-child>
+                <ElfButton variant="ghost" size="sm" class="h-7 shrink-0 gap-1 px-2 text-xs" :disabled="locked" aria-label="Motion"><Move class="size-3.5" />{{ clip.motion === 'none' ? 'Motion' : motionLabel }}</ElfButton>
+              </ElfDropdownMenuTrigger>
+            </span>
+          </ElfTooltipTrigger>
+          <ElfTooltipContent>Motion</ElfTooltipContent>
+        </ElfTooltip>
+        <ElfDropdownMenuContent align="start">
+          <ElfDropdownMenuRadioGroup :model-value="clip.motion" @update:model-value="(v) => sequenceActions.setMotion(clip.id, v as SeqMotion)">
+            <ElfDropdownMenuRadioItem v-for="m in SEQ_MOTIONS" :key="m.value" :value="m.value">{{ m.label }}</ElfDropdownMenuRadioItem>
+          </ElfDropdownMenuRadioGroup>
+          <ElfDropdownMenuSeparator />
+          <ElfDropdownMenuItem @select="sequenceActions.setAllMotions(clip.motion)">Apply to all pictures</ElfDropdownMenuItem>
+        </ElfDropdownMenuContent>
+      </ElfDropdownMenu>
     </template>
     <template v-else>
       <span class="shrink-0 text-muted-foreground">Trim</span>

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { ElfButton, ElfContextMenu, ElfContextMenuContent, ElfContextMenuItem, ElfContextMenuSeparator, ElfContextMenuShortcut, ElfContextMenuTrigger, ElfPopover, ElfPopoverContent, ElfPopoverTrigger, ElfSlider, ElfToggleGroup, ElfToggleGroupItem, ElfTooltip, ElfTooltipContent, ElfTooltipTrigger } from '@xouyi/elfui'
+import { ElfButton, ElfContextMenu, ElfContextMenuContent, ElfContextMenuItem, ElfContextMenuRadioGroup, ElfContextMenuRadioItem, ElfContextMenuSeparator, ElfContextMenuShortcut, ElfContextMenuSub, ElfContextMenuSubContent, ElfContextMenuSubTrigger, ElfContextMenuTrigger, ElfPopover, ElfPopoverContent, ElfPopoverTrigger, ElfSlider, ElfToggleGroup, ElfToggleGroupItem, ElfTooltip, ElfTooltipContent, ElfTooltipTrigger } from '@xouyi/elfui'
 import { ArrowLeftRight, Blend, Image as ImageIcon, Film, Moon } from '@lucide/vue'
-import { MAX_IMAGE_LENGTH, MAX_TRANSITION, MIN_CLIP_LENGTH, MIN_IMAGE_LENGTH, MIN_TRANSITION, TRANSITION_KINDS, type TransitionKind } from '../../ascii/sequenceTimeline'
+import { MAX_IMAGE_LENGTH, MAX_TRANSITION, MIN_CLIP_LENGTH, MIN_IMAGE_LENGTH, MIN_TRANSITION, SEQ_MOTIONS, TRANSITION_KINDS, type SeqMotion, type TransitionKind } from '../../ascii/sequenceTimeline'
 import { fitLengthOf, canSpreadFrom } from './sequenceFit'
 import { sequenceActions, sequenceState, type SeqClipView } from '../../composables/useSequence'
 import { requestThumbs } from './clipThumbs'
@@ -359,6 +359,14 @@ const hasTransitions = computed(() => transitions.value.length > 0)
       <template v-if="c.kind === 'image'">
         <ElfContextMenuItem :disabled="fitLengthOf(c) === null || locked" @select="fit(c)">Fit to audio</ElfContextMenuItem>
         <ElfContextMenuItem :disabled="!canSpreadFrom(c) || locked" @select="sequenceActions.spreadToAudio()">Spread all</ElfContextMenuItem>
+        <ElfContextMenuSub>
+          <ElfContextMenuSubTrigger :disabled="locked">Motion</ElfContextMenuSubTrigger>
+          <ElfContextMenuSubContent>
+            <ElfContextMenuRadioGroup :model-value="c.motion" @update:model-value="(v) => sequenceActions.setMotion(c.id, v as SeqMotion)">
+              <ElfContextMenuRadioItem v-for="m in SEQ_MOTIONS" :key="m.value" :value="m.value">{{ m.label }}</ElfContextMenuRadioItem>
+            </ElfContextMenuRadioGroup>
+          </ElfContextMenuSubContent>
+        </ElfContextMenuSub>
       </template>
       <ElfContextMenuSeparator />
       <ElfContextMenuItem :disabled="indexOf(c) <= 0 || locked" @select="sequenceActions.move(c.id, -1)">Move left</ElfContextMenuItem>

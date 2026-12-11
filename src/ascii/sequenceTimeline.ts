@@ -27,6 +27,36 @@ export const CUT_RAMP = 0.004
 /** The sequence's sound is built for at most this long (the engine's own mix cap, see audio/types MAX_MIX_SECONDS). */
 export const MAX_SEQ_SOUND_SECONDS = 15 * 60
 
+/** Slow constant movement of a picture clip (applied to the source picture, before the ASCII conversion). */
+export type SeqMotion = 'none' | 'zoom-in' | 'zoom-out' | 'pan-left' | 'pan-right'
+export const SEQ_MOTIONS: readonly { value: SeqMotion; label: string }[] = [
+  { value: 'none', label: 'None' },
+  { value: 'zoom-in', label: 'Zoom in' },
+  { value: 'zoom-out', label: 'Zoom out' },
+  { value: 'pan-left', label: 'Pan left' },
+  { value: 'pan-right', label: 'Pan right' },
+]
+export const cleanMotion = (v: unknown): SeqMotion => (SEQ_MOTIONS.some((m) => m.value === v) ? (v as SeqMotion) : 'none')
+const ZOOM_END = 1.15
+const PAN_SCALE = 1.12
+
+/** Scale (about the centre) and horizontal shift (fraction of the width) of a moving picture at progress p (0..1, linear). */
+export function motionTransform(motion: SeqMotion, p: number): { scale: number; dx: number } {
+  const q = clamp(fin(p, 0), 0, 1)
+  switch (motion) {
+    case 'zoom-in':
+      return { scale: 1 + (ZOOM_END - 1) * q, dx: 0 }
+    case 'zoom-out':
+      return { scale: ZOOM_END - (ZOOM_END - 1) * q, dx: 0 }
+    case 'pan-left': // the picture slides left: the view moves right
+      return { scale: PAN_SCALE, dx: (PAN_SCALE - 1) / 2 - (PAN_SCALE - 1) * q }
+    case 'pan-right':
+      return { scale: PAN_SCALE, dx: -(PAN_SCALE - 1) / 2 + (PAN_SCALE - 1) * q }
+    default:
+      return { scale: 1, dx: 0 }
+  }
+}
+
 export interface SeqTransition {
   kind: TransitionKind
   /** Wanted length (s); MIN_TRANSITION..MAX_TRANSITION. */
@@ -46,6 +76,8 @@ export interface SeqClipSpec {
   trim: SeqTrim | null
   /** The transition into the next clip (the last clip's is unused). */
   after: SeqTransition
+  /** Pictures only; absent = 'none'. */
+  motion?: SeqMotion
 }
 export interface SequenceSpec {
   clips: SeqClipSpec[]
@@ -75,6 +107,7 @@ export function cloneSequence(s: SequenceSpec): SequenceSpec {
       length: c.length,
       trim: c.trim ? { start: c.trim.start, end: c.trim.end } : null,
       after: { kind: c.after.kind, duration: c.after.duration },
+      ...(c.motion && c.motion !== 'none' ? { motion: c.motion } : {}),
     })),
   }
 }
@@ -104,6 +137,7 @@ export function sanitizeSequence(raw: unknown): SequenceSpec | null {
       length: kind === 'image' ? (x.length == null ? null : cleanImageLength(x.length)) : null,
       trim,
       after: cleanTransition(x.after),
+      ...(kind === 'image' && cleanMotion(x.motion) !== 'none' ? { motion: cleanMotion(x.motion) } : {}),
     })
   }
   return out.length > 0 ? { clips: out } : null
