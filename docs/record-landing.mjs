@@ -97,7 +97,7 @@ const CLIPS = [
 
 const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null
 const todo = CLIPS.filter(c => !ONLY || ONLY.includes(c.id))
-const doStill = !ONLY || ONLY.includes('before-after')
+const doStill = !!ONLY && ONLY.includes('before-after') // the landing no longer shows the pair; only made on request
 fs.mkdirSync(OUT, {recursive: true}); fs.mkdirSync(WORK, {recursive: true})
 
 // Park the scene at 0:00 and play it, so an 8 s clip is exactly one loop of the scene.

@@ -13,7 +13,7 @@ bun run build   # type check (vue-tsc) + production build
 
 The landing page is at `/` and the app at `/app/` (two Vite pages: `index.html` and `app/index.html`). `/app/?demo=1` opens the demo scene on load. Old share links (`/#look=...`) are forwarded to `/app/#look=...` by a small script in the landing page.
 
-The landing page has a demo gallery (silent looping clips in `public/demos/`: `<id>.mp4` for desktop, `<id>-m.mp4` as a tighter crop for phones, plus `.jpg` posters), a before/after slider (`before.jpg` / `after.jpg`, the demo scene as the original picture and as ASCII, taken from the app's own compare view) and a real drop zone: a picture, GIF or video dropped anywhere on the page (or chosen with "Choose a file") is stored with `src/ascii/handoff.ts` and the app opens it via `/app/?open=handoff`. The clips are recorded from a static build with `docs/record-landing.mjs` (the header comment explains how to run it; `ONLY=<id>` re-records one clip).
+The landing page has a demo gallery (silent looping clips in `public/demos/`: `<id>.mp4` for desktop, `<id>-m.mp4` as a tighter crop for phones, plus `.jpg` posters) and a real drop zone: a picture, GIF or video dropped anywhere on the page (or chosen with "Choose a file") is stored with `src/ascii/handoff.ts` and the app opens it via `/app/?open=handoff`. The clips are recorded from a static build with `docs/record-landing.mjs` (the header comment explains how to run it; `ONLY=<id>` re-records one clip).
 
 The app name and author are the `APP_NAME` and `APP_AUTHOR` constants in `src/constants.ts`.
 

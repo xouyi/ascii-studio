@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElfButton, ElfConfigProvider, ElfTooltipProvider } from '@xouyi/elfui'
-import { ArrowRight, AudioLines, Camera, Clapperboard, Download, Images, Layers, Lock, Palette, Play, Upload } from '@lucide/vue'
+import { ArrowRight, AudioLines, Bookmark, Camera, Clapperboard, Download, Images, Layers, Lock, Palette, Play, Upload } from '@lucide/vue'
 import AsciiField from './AsciiField.vue'
-import CompareSlider from './CompareSlider.vue'
 import DecodeText from './DecodeText.vue'
 import { useReveal } from './useReveal'
 import { putHandoff } from '../ascii/handoff'
@@ -19,7 +18,6 @@ const CLIPS = [
   { id: 'regions', title: 'Looks over time', text: 'Look regions change the look as it plays.', open: '/app/?demo=looks' },
   { id: 'export', title: 'Export', text: 'Pick a ready-made size and a format.', open: '/app/?demo=1' },
 ] as const
-const COMPARE = { before: '/demos/before.jpg', after: '/demos/after.jpg', width: 926, height: 528 }
 const PHONE_QUERY = '(max-width: 640px)'
 const PICK_ACCEPT = 'image/*,video/*,.gif,.png,.jpg,.jpeg,.webp,.avif,.bmp,.mp4,.m4v,.webm,.mov,.ogv,.mkv'
 // Same rule as the app (src/ascii/mediaFiles.ts), kept here so the landing bundle does not pull in app code.
@@ -164,6 +162,7 @@ const features = [
   { icon: AudioLines, title: 'Sound and Audio FX', text: 'The look reacts to bass, mids, treble and beat, even the column density. 24 presets.' },
   { icon: Layers, title: 'Looks over time', text: 'Look regions on the timeline change the look as the video plays.' },
   { icon: Camera, title: 'Live camera', text: 'Point your webcam at the room and see it in ASCII.' },
+  { icon: Bookmark, title: 'Your own presets', text: 'Save a look, share it as a link, and import or export presets as a file.' },
   { icon: Download, title: 'Export and sizes', text: 'PNG, GIF, MP4, TXT, HTML and SVG, in ready-made sizes for Spotify, Discord, YouTube, Instagram, TikTok, X and Twitch.' },
   { icon: Lock, title: 'Private', text: 'Everything runs in your browser. Your files are never uploaded.' },
 ]
@@ -263,14 +262,6 @@ const ramps = [
             </div>
           </section>
 
-          <section class="mx-auto mt-12 max-w-3xl" aria-labelledby="cmp-title">
-            <div class="mb-2 flex items-baseline justify-between gap-3">
-              <h2 id="cmp-title" class="text-xl font-semibold">Before and after</h2>
-              <p class="text-sm text-muted-foreground">Drag the divider.</p>
-            </div>
-            <CompareSlider v-bind="COMPARE" />
-          </section>
-
           <div class="ticker mt-10 bg-background/70" aria-hidden="true">
             <div class="ticker-track">
               <template v-for="n in 2" :key="n">
@@ -287,7 +278,7 @@ const ramps = [
               <li
                 v-for="(f, i) in features"
                 :key="f.title"
-                class="reveal card rounded-lg border border-border bg-card p-4 sm:p-5"
+                class="reveal card rounded-lg border border-border bg-card p-4 sm:p-5 sm:max-lg:last:col-span-2"
                 :style="{ '--i': i }"
               >
                 <component :is="f.icon" class="card-icon mb-2 size-5 text-primary" aria-hidden="true" />
