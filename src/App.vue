@@ -53,8 +53,13 @@ const shortcutsOpen = ref(false)
 const { wide, available, columnOpen, sheetOpen, expanded, toggle: toggleRecent } = useRecentSidebar()
 const toastPosition = computed(() => (wide.value ? 'bottom-right' : 'bottom-center') as 'bottom-right' | 'bottom-center')
 const stage = ref<InstanceType<typeof PreviewStage>>()
+/** The file of the open single-file project (what becomes clip 1 when a clip is added). Declared before the history: its first snapshot reads it. */
+let baseFile: File | null = null
+/** The clip id the open single file has in the undo history (so undo can turn it into a sequence clip and back). Null until asked, see currentSingleId. */
+let singleId: string | null = null
 const { canUndo, canRedo, undo, redo, reset: resetHistoryRaw, restoring: undoing } = useProjectHistory(settings, edit, {
   restoreEdit,
+  singleId: currentSingleId,
   blocked: () => exportBusy.value !== null || audioRestoring || loading.value,
 })
 const dragging = ref(false)
@@ -69,8 +74,6 @@ interface SeqEntry {
   source: FrameSource
 }
 let seqRuntime = new Map<string, SeqEntry>()
-/** The file of the open single-file project (what becomes clip 1 when a clip is added). */
-let baseFile: File | null = null
 /**
  * Loaded clips that are not in the sequence now but that an undo / redo step may bring back (removed clips). An id is in at most
  * one of `seqRuntime` / `seqGraveyard`, and a source in use (in `seqRuntime`, or the current `base`) is never in here. Emptied
@@ -475,11 +478,21 @@ function onAudioClipAdded() {
 }
 
 /** Undo / redo of the edit (crop, trim, length, loop, sequence order and lengths). The audio is restored by the caller (the picture's clock reads it). */
-function restoreEdit(next: EditSpec) {
+function restoreEdit(next: EditSpec, single: string | null) {
   const b = base.value
   if (!b) return
   const t = source.value?.time ?? 0
   if (edit.seq) {
+    const back = single && !next.seq ? (seqRuntime.get(single) ?? seqGraveyard.get(single)) : undefined
+    if (single && back) {
+      // The step before the sequence existed (or after it collapsed): that clip is the open file again. Take it out of whichever
+      // map holds it first (burying can evict), then park the other clips; showSingle releases the old sequence.
+      seqRuntime.delete(single)
+      seqGraveyard.delete(single)
+      for (const [id, e] of [...seqRuntime]) bury(id, e)
+      showSingle(single, back, next)
+      return
+    }
     edit.crop = cleanCrop(next.crop)
     const want = next.seq
     if (want && want.clips.length >= 2 && want.clips.every((c) => seqRuntime.has(c.id) || seqGraveyard.has(c.id))) {
@@ -509,6 +522,30 @@ function restoreEdit(next: EditSpec) {
     commitSequence()
     return
   }
+  const want = next.seq
+  if (want && want.clips.length >= 2 && baseFile && !b.live && b.kind !== 'demo' && single && single === currentSingleId() && want.clips.some((c) => c.id === single) && want.clips.every((c) => c.id === single || seqGraveyard.has(c.id))) {
+    // The step after the file became a sequence: the open file is one of its clips, the others wait in the graveyard.
+    const entries = new Map<string, SeqEntry>([[single, { file: baseFile, source: b }]])
+    for (const c of want.clips) {
+      const g = seqGraveyard.get(c.id)
+      if (!g) continue
+      seqGraveyard.delete(c.id)
+      entries.set(c.id, g)
+    }
+    seqRuntime = entries
+    baseFile = null
+    singleId = null
+    seqTouched = true
+    edit.crop = cleanCrop(next.crop)
+    const spec = cloneSequence(want)
+    spec.clips = spec.clips.map((c) => fitClip(c, entries.get(c.id)!.source))
+    edit.seq = spec
+    commitSequence() // clears trim / length / loop like addClips does after convertToSequence
+    return
+  }
+  // A step that belongs to a sequence, or to another file, and could not be rebuilt above (its clips are gone, or two changes
+  // settled into one step): its trim and length are not this file's, so nothing is applied.
+  if (want || (single && single !== currentSingleId())) return
   const had = !!clock
   Object.assign(edit, fitEdit({ ...next, seq: null }, b))
   rebuild()
@@ -527,6 +564,7 @@ function setSource(next: FrameSource, saved?: EditSpec | null) {
     baseFile = null
     seqTouched = false
   }
+  singleId = null // a new source: the caller sets baseFile, and the id is made when the history first asks
   const prev = source.value
   chain?.release()
   chain = null
@@ -677,7 +715,13 @@ function resetHistory() {
   clearGraveyard()
   resetHistoryRaw()
 }
-const freshClipId = () => newId('s', { has: (id) => seqRuntime.has(id) || seqGraveyard.has(id) })
+const freshClipId = () => newId('s', { has: (id) => id === singleId || seqRuntime.has(id) || seqGraveyard.has(id) })
+/** The open single file's history id (made on first use); null for a sequence or when no file is open. */
+function currentSingleId(): string | null {
+  if (edit.seq || !baseFile) return null
+  singleId ??= freshClipId()
+  return singleId
+}
 
 function buildSequence(): SequenceSource {
   const spec = cloneSequence(edit.seq!)
@@ -768,17 +812,23 @@ function collapseToSingle() {
   const c = spec.clips[0]!
   const entry = seqRuntime.get(c.id)
   if (!entry) return
+  const trim = c.kind !== 'image' && c.trim ? { start: c.trim.start, end: c.trim.end } : null
+  const length = c.kind === 'image' && c.length != null ? cleanStillLength(c.length) : null
+  showSingle(c.id, entry, { ...cloneEdit(edit), seq: null, trim, length })
+}
+
+/** The live sequence gives way to one file (`entry`, the clip `id`) with the edit `spec`. The other clips are the caller's to keep or dispose. */
+function showSingle(id: string, entry: SeqEntry, spec: EditSpec) {
   const old = base.value
   if (old instanceof SequenceSource) old.release()
   edit.seq = null
-  edit.trim = c.kind !== 'image' && c.trim ? { start: c.trim.start, end: c.trim.end } : null
-  edit.length = c.kind === 'image' && c.length != null ? cleanStillLength(c.length) : null
   seqRuntime = new Map()
   baseFile = entry.file
+  singleId = id
   clearTimeout(seqSoundTimer)
   base.value = entry.source
   loadFullAudio(entry.source)
-  Object.assign(edit, fitEdit(edit, entry.source))
+  Object.assign(edit, fitEdit(spec, entry.source))
   rebuild()
   if (entry.source.isAnimated) entry.source.play()
   else playClock()
@@ -789,7 +839,7 @@ function convertToSequence(): boolean {
   const b = base.value
   const f = baseFile
   if (!b || !f || b.live || b.kind === 'demo') return false
-  const id = freshClipId()
+  const id = singleId ?? freshClipId()
   const kind = b.kind as SeqKind
   const trim = kind !== 'image' && edit.trim ? { start: edit.trim.start, end: edit.trim.end } : null
   // A picture with sound keeps the length it has now; a plain one gets the default.
@@ -802,6 +852,7 @@ function convertToSequence(): boolean {
   seqRuntime = new Map([[id, { file: f, source: b }]])
   baseFile = null
   seqTouched = true
+  singleId = null
   return true
 }
 
@@ -856,8 +907,7 @@ async function addClips(files: File[]) {
     if (tok === loadToken) loading.value = false
   }
   if (loaded.length === 0) return
-  const converted = !edit.seq
-  if (converted && !convertToSequence()) {
+  if (!edit.seq && !convertToSequence()) {
     disposeEntries(loaded)
     return
   }
@@ -870,8 +920,6 @@ async function addClips(files: File[]) {
     spec.clips.push(fitClip({ id, name: e.file.name, kind: e.source.kind as SeqKind, length: null, trim: null, after: defaultTransition() }, e.source))
   }
   commitSequence()
-  // Single file -> sequence: undo could not go back across that. Adding to a sequence is undoable (the clips wait in the graveyard).
-  if (converted) resetHistory()
 }
 
 /** Several files as a new project: the first opens as usual, the rest are appended as clips. */
@@ -986,19 +1034,12 @@ function removeClip(id: string) {
   const list = edit.seq!.clips
   const i = list.findIndex((c) => c.id === id)
   if (i < 0 || list.length < 2) return
-  const keeps = list.length - 1 >= 2
   list.splice(i, 1)
   const gone = seqRuntime.get(id)
-  commitSequence() // the old sequence is released here, so the removed clip's file can go
-  if (keeps) {
-    // Still a sequence: the clip waits in the graveyard so undo can bring it back.
-    seqRuntime.delete(id)
-    if (gone) bury(id, gone)
-    return
-  }
+  commitSequence() // the old sequence is released here (a collapse empties seqRuntime)
+  // The clip waits in the graveyard so undo can bring it back, also when one file is left.
   seqRuntime.delete(id)
-  if (gone) disposeEntries([gone])
-  resetHistory() // back to one file: undo cannot cross that
+  if (gone) bury(id, gone)
 }
 /** Removes several clips in one commit (never all: the first one stays). Same rules as removeClip for undo and the collapse. */
 function removeMany(ids: string[]) {
@@ -1008,17 +1049,11 @@ function removeMany(ids: string[]) {
   if (list.every((c) => drop.has(c.id))) drop.delete(list[0]!.id)
   const gone = list.filter((c) => drop.has(c.id)).map((c) => c.id)
   if (gone.length === 0) return
-  const keeps = list.length - gone.length >= 2
   edit.seq!.clips = list.filter((c) => !drop.has(c.id))
   const entries = gone.map((id) => [id, seqRuntime.get(id)] as const)
   commitSequence()
   for (const [id] of entries) seqRuntime.delete(id)
-  if (keeps) {
-    for (const [id, e] of entries) if (e) bury(id, e)
-    return
-  }
-  disposeEntries(entries.flatMap(([, e]) => (e ? [e] : [])))
-  resetHistory()
+  for (const [id, e] of entries) if (e) bury(id, e)
 }
 function moveClipTo(id: string, index: number) {
   if (!seqEditable() || !Number.isFinite(index)) return
@@ -1177,7 +1212,6 @@ async function splitSingle(): Promise<string | null> {
       commitSequence() // one clip: back to the single file
       return null
     }
-    resetHistory() // single file -> sequence: undo cannot cross that
     return nid
   } finally {
     seqBusy = false

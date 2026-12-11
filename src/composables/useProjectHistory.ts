@@ -9,7 +9,9 @@ const SETTLE_MS = 450
 
 export interface ProjectHistoryHooks {
   /** Puts an edit snapshot back (crop, trim, loop, still length, sequence order and lengths) through the app's own paths. */
-  restoreEdit(edit: EditSpec): void
+  restoreEdit(edit: EditSpec, single: string | null): void
+  /** The clip id the open single file has in history (null while a sequence or no file is open). */
+  singleId(): string | null
   /** True while undo / redo must not run (an export is using the picture, a project is still loading). */
   blocked(): boolean
 }
@@ -20,7 +22,7 @@ export interface ProjectHistoryHooks {
  * history is re-baselined to what the app really holds once the watchers it triggered have run. Nothing here watches what it writes.
  */
 export function useProjectHistory(settings: Settings, edit: EditSpec, hooks: ProjectHistoryHooks) {
-  const capture = (): ProjectSnapshot => ({ settings: { ...settings }, audio: JSON.parse(JSON.stringify(audioSpec)), edit: cloneEdit(edit) })
+  const capture = (): ProjectSnapshot => ({ settings: { ...settings }, audio: JSON.parse(JSON.stringify(audioSpec)), edit: cloneEdit(edit), single: hooks.singleId() })
   const history = new ProjectHistory(capture())
   const canUndo = ref(false)
   const canRedo = ref(false)
@@ -72,12 +74,12 @@ export function useProjectHistory(settings: Settings, edit: EditSpec, hooks: Pro
     })
     Object.assign(settings, snap.settings)
     restoreAudioSpec(snap.audio)
-    hooks.restoreEdit(cloneEdit(snap.edit))
+    hooks.restoreEdit(cloneEdit(snap.edit), snap.single ?? null)
     sync()
     return true
   }
 
-  /** A new project / file opened, or a change that undo cannot restore (clips added to or removed from a sequence): start over. */
+  /** A new project / file opened, start over. */
   function reset() {
     clearTimeout(timer)
     timer = 0

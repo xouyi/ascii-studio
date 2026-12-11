@@ -12,6 +12,8 @@ export interface ProjectSnapshot {
   settings: Settings
   audio: AudioSpec
   edit: EditSpec
+  /** The clip id the open single file carried when this was taken (null: a sequence, or older snapshots); lets undo cross single file <-> sequence. */
+  single?: string | null
 }
 
 function keyOf(s: ProjectSnapshot): string {
