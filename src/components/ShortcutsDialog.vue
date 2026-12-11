@@ -17,6 +17,8 @@ const rows: { keys: string[][]; label: string }[] = [
   { keys: [['Delete']], label: 'Delete the selected clip or region' },
   { keys: [[mod, 'D']], label: 'Duplicate the selected clip or region' },
   { keys: [['Left'], ['Right']], label: 'On a clip or trim handle: nudge 1/30 s (Shift 1 s)' },
+  { keys: [['L']], label: 'Loop the selection, or clear the loop' },
+  { keys: [['Shift', 'Drag']], label: 'On the ruler: loop that range (Shift+click clears)' },
   { keys: [['Alt']], label: 'Hold while dragging to turn off snapping' },
   { keys: [[mod, 'Z'], [mod, 'Shift', 'Z']], label: 'Undo or redo' },
   { keys: [[mod, 'O']], label: 'Open a file' },

@@ -1025,6 +1025,7 @@ function hasLegacyRegions(spec: unknown): boolean {
  */
 export function resetAudio(spec?: unknown, buffers?: Map<string, Pcm>, files?: Map<string, Blob>): void {
   resetEpoch++
+  clearLoopRange()
   cancelAnalysis()
   forgetRemovedClips()
   const clean = sanitizeAudioSpec(spec)
@@ -1084,6 +1085,29 @@ export function restoreAudioSpec(snapshot: AudioSpec): void {
 export function clearAudio(): void {
   resetAudio()
 }
+
+// ---------------------------------------------------------------- loop range
+/** Preview-only: while set, playback repeats inside it (engine seconds). Never exported, saved or undone. */
+export const loopRange = ref<{ start: number; end: number } | null>(null)
+const MIN_LOOP = 0.1
+export function clearLoopRange(): void {
+  if (loopRange.value) loopRange.value = null
+}
+/** Orders and clamps the two times to the timeline; a range shorter than MIN_LOOP clears instead. */
+export function setLoopRange(start: number, end: number): void {
+  const max = timelineDuration.value
+  if (!Number.isFinite(start) || !Number.isFinite(end) || !(max > 0)) return clearLoopRange()
+  const a = Math.min(max, Math.max(0, Math.min(start, end)))
+  const b = Math.min(max, Math.max(0, Math.max(start, end)))
+  if (b - a < MIN_LOOP - 1e-9) return clearLoopRange()
+  const cur = loopRange.value
+  if (!cur || cur.start !== a || cur.end !== b) loopRange.value = { start: a, end: b }
+}
+// A shorter timeline clamps the range (or clears it); nothing is written when it still fits.
+watch(timelineDuration, (max) => {
+  const r = loopRange.value
+  if (r && r.end > max) setLoopRange(r.start, r.end)
+})
 
 // ---------------------------------------------------------------- transport
 // The link between the timeline UI and whatever plays the current source. The app shell keeps

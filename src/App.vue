@@ -29,7 +29,7 @@ import { sequenceHandlers, sequenceState } from './composables/useSequence'
 import { exportText } from './ascii/export'
 import { cleanStillLength, decodeAudioFile, isAudioFile, newId, stillLength, viewPcm, type Pcm, type TrimAnchors } from './ascii/audio'
 import {
-  addClipFromFile, anchorAudio, audioEndTime, audioSpec, baseLook, clearError, editingLookRegion, clipFiles, effectiveSettings, error as audioError, originalFull, originalPcm, playhead, resetAudio, revision, shiftAudio, stillState, timelineDuration,
+  addClipFromFile, anchorAudio, audioEndTime, audioSpec, baseLook, clearError, clearLoopRange, editingLookRegion, clipFiles, effectiveSettings, error as audioError, originalFull, originalPcm, playhead, resetAudio, revision, shiftAudio, stillState, timelineDuration,
   transport, transportHandlers, videoTrim,
 } from './composables/useAudioTimeline'
 import { isTyping, overlayOpen } from './composables/keys'
@@ -225,6 +225,7 @@ watch(source, (src) => {
     transport.time.value = 0
     transport.playing.value = false
     playhead.value = 0
+    clearLoopRange() // another file: the range belonged to the old one
   }
 })
 // Decode problems and the like: one toast per message.

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { transport } from '../../composables/useAudioTimeline'
-import { formatTime, fromRuler, tickDecimals, tickSpacing, ticksInRange } from './timelineMath'
+import { clearLoopRange, loopRange, setLoopRange, transport } from '../../composables/useAudioTimeline'
+import { formatTime, fromRuler, snapValue, tickDecimals, tickSpacing, ticksInRange } from './timelineMath'
 
 // Time ticks for the visible part of the timeline, plus scrubbing: pointer down / drag seeks (once per frame),
-// arrow keys step (1/30 s, Shift 1 s). Emits nothing; it talks to the transport directly.
+// arrow keys step (1/30 s, Shift 1 s); Shift+drag sets the loop range (a Shift+click clears it). Emits nothing; it talks to the transport directly.
 // `duration` is the length of the whole source (the ruler shows all of it); `origin` / `kept` the trimmed part in it.
 const props = defineProps<{ pps: number; duration: number; width: number; visFrom: number; visTo: number; origin: number; kept: number; beats: number[] }>()
 
@@ -35,8 +35,29 @@ watch(
   { flush: 'post' },
 )
 
+// Loop range gesture: the press point (engine seconds) and whether the pointer moved enough to count as a drag.
+let loopFrom: number | null = null
+let loopMoved = false
+let downX = 0
+const SNAP_PX = 8
+const timeAt = (clientX: number) => {
+  const el = lane.value
+  return el && props.pps > 0 ? fromRuler((clientX - el.getBoundingClientRect().left) / props.pps, props.origin, props.kept) : 0
+}
+/** The time under the pointer, pulled to a beat or the playhead within SNAP_PX unless Alt is held. */
+function loopTime(clientX: number, alt: boolean): number {
+  const t = timeAt(clientX)
+  if (alt) return t
+  return snapValue(t, [...props.beats, transport.time.value], SNAP_PX / props.pps) ?? t
+}
+const loopBand = computed(() => {
+  const r = loopRange.value
+  return r ? { left: (props.origin + r.start) * props.pps, width: (r.end - r.start) * props.pps } : null
+})
+
 let pid = -1
 let lastX = 0
+let lastAlt = false
 let raf = 0
 const seekAt = (clientX: number) => {
   const el = lane.value
@@ -46,6 +67,10 @@ const seekAt = (clientX: number) => {
 }
 function flush() {
   raf = 0
+  if (loopFrom !== null) {
+    if (loopMoved) setLoopRange(loopFrom, loopTime(lastX, lastAlt))
+    return
+  }
   seekAt(lastX)
 }
 function down(e: PointerEvent) {
@@ -59,11 +84,21 @@ function down(e: PointerEvent) {
     /* already gone */
   }
   el.focus({ preventScroll: true })
+  if (e.shiftKey && props.pps > 0) {
+    loopFrom = loopTime(e.clientX, e.altKey)
+    loopMoved = false
+    downX = e.clientX
+    lastAlt = e.altKey
+    return
+  }
+  loopFrom = null
   seekAt(e.clientX)
 }
 function move(e: PointerEvent) {
   if (e.pointerId !== pid) return
   lastX = e.clientX
+  lastAlt = e.altKey
+  if (loopFrom !== null && !loopMoved && Math.abs(e.clientX - downX) >= 3) loopMoved = true
   if (!raf) raf = requestAnimationFrame(flush)
 }
 function end(e: PointerEvent) {
@@ -71,8 +106,14 @@ function end(e: PointerEvent) {
   if (raf) {
     cancelAnimationFrame(raf)
     raf = 0
-    if (e.type === 'pointerup') seekAt(e.clientX)
+    if (e.type === 'pointerup') {
+      if (loopFrom !== null) {
+        if (loopMoved) setLoopRange(loopFrom, loopTime(e.clientX, e.altKey))
+      } else seekAt(e.clientX)
+    }
   }
+  if (loopFrom !== null && !loopMoved && e.type === 'pointerup') clearLoopRange()
+  loopFrom = null
   const el = e.currentTarget as HTMLElement
   if (el.hasPointerCapture?.(pid)) el.releasePointerCapture(pid)
   pid = -1
@@ -93,6 +134,7 @@ onBeforeUnmount(() => {
   if (raf) cancelAnimationFrame(raf)
   raf = 0
   pid = -1
+  loopFrom = null
 })
 </script>
 
@@ -114,6 +156,7 @@ onBeforeUnmount(() => {
     @lostpointercapture="end"
     @keydown="key"
   >
+    <div v-if="loopBand" class="pointer-events-none absolute inset-y-0 bg-primary/30" :style="{ left: `${loopBand.left}px`, width: `${loopBand.width}px` }" aria-hidden="true" />
     <div v-for="x in beatXs" :key="`b${x}`" class="pointer-events-none absolute bottom-0 h-[5px] w-px bg-track-fx" :style="{ left: `${x}px` }" aria-hidden="true" />
     <template v-for="t in ticks" :key="t.x">
       <div class="absolute bottom-0 w-px" :class="t.major ? 'h-2.5 bg-muted-foreground/60' : 'h-1.5 bg-border'" :style="{ left: `${t.x}px` }" />

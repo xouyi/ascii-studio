@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElfButton, ElfContextMenu, ElfContextMenuContent, ElfContextMenuItem, ElfContextMenuSeparator, ElfContextMenuShortcut, ElfContextMenuTrigger, ElfPopover, ElfPopoverContent, ElfPopoverTrigger, ElfSlider, ElfTooltip, ElfTooltipContent, ElfTooltipTrigger } from '@xouyi/elfui'
-import { Activity, AudioLines, Drum, ChevronDown, ChevronUp, Film, Image, Music, Palette, Pause, Play, Plus, RotateCcw, Volume1, Volume2, VolumeX, ZoomIn, ZoomOut } from '@lucide/vue'
+import { Activity, AudioLines, Drum, ChevronDown, ChevronUp, Film, Image, Music, Palette, Pause, Play, Plus, Repeat, RotateCcw, Volume1, Volume2, VolumeX, ZoomIn, ZoomOut } from '@lucide/vue'
 import { MIN_TRIM } from '../../ascii/edit'
 import { MAX_CLIPS, MIN_CLIP_DURATION, originalWindow } from '../../ascii/audio/types'
 import { pcmDuration } from '../../ascii/audio'
 import { MAX_REGIONS, moveRegion, type RegionKind } from '../../ascii/regions'
 import {
-  addClipFromFile, addRegion, audioSpec, busy, clearRegionSelection, clipAudioLength, duplicateClip, duplicateRegion, editingFxRegion, editingLookRegion, effectiveRegionEnd, hasAudio, originalPcm, previewMuted,
-  previewVolume, removeClip, removeRegion, selectedRegion, selectRegion, setOriginal, setPreviewVolume, splitClip, splitRegion, updateRegion,
+  addClipFromFile, addRegion, audioSpec, busy, clearLoopRange, clearRegionSelection, clipAudioLength, duplicateClip, duplicateRegion, editingFxRegion, editingLookRegion, effectiveRegionEnd, hasAudio, loopRange, originalPcm, previewMuted,
+  previewVolume, removeClip, removeRegion, selectedRegion, selectRegion, setLoopRange, setOriginal, setPreviewVolume, splitClip, splitRegion, updateRegion,
   stillState, timelineDuration, transport, updateClip, videoTrim,
 } from '../../composables/useAudioTimeline'
-import { isTyping, overlayOpen, takesArrows } from '../../composables/keys'
+import { isTyping, overlayOpen, takesArrows, takesLetters } from '../../composables/keys'
 import { settingsTab } from '../../composables/useSettingsTab'
 import { sequenceActions, sequenceState } from '../../composables/useSequence'
 import { beats, beatsOn, toggleBeats, useBeatAnalysis } from '../../composables/useBeats'
@@ -549,6 +549,35 @@ const canSplitAudio = (ids: string[]) => {
 }
 const allMutedAudio = (ids: string[]) => clips.value.filter((c) => ids.includes(c.id)).every((c) => c.muted)
 
+// ------------------------------------------------------------ loop range (preview only)
+/** The span of the selection in engine seconds, or 4 s from the playhead when nothing with a span is selected. */
+function selectionSpan(): { start: number; end: number } {
+  const spans: { start: number; end: number }[] = []
+  const sel = selectedRegion.value
+  if (sel) {
+    const r = regionList(sel.kind).find((x) => x.id === sel.id)
+    if (r) spans.push({ start: r.start, end: effectiveRegionEnd(r) })
+  } else {
+    for (const id of selectedAll.value) {
+      const c = clips.value.find((x) => x.id === id)
+      const q = seqActive.value ? sequenceState.clips.value.find((x) => x.id === id) : undefined
+      if (c) spans.push({ start: c.start, end: c.start + c.duration })
+      else if (q) spans.push({ start: q.start, end: q.start + q.length })
+    }
+  }
+  if (spans.length === 0) {
+    const t = Math.min(transport.time.value, Math.max(0, kept.value - 0.1))
+    return { start: t, end: t + 4 }
+  }
+  return { start: Math.min(...spans.map((x) => x.start)), end: Math.max(...spans.map((x) => x.end)) }
+}
+/** Clears the loop range, or sets it to the selection's span. */
+function toggleLoop() {
+  if (loopRange.value) return clearLoopRange()
+  const r = selectionSpan()
+  setLoopRange(r.start, r.end)
+}
+
 /** Home / End, trim to the playhead and zoom keys from anywhere outside fields and overlays (the section's onKey does not use them). */
 function onWindowKey(e: KeyboardEvent) {
   if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target) || overlayOpen() || slim.value) return
@@ -556,6 +585,11 @@ function onWindowKey(e: KeyboardEvent) {
     if (takesArrows(e.target)) return
     e.preventDefault()
     transport.seek(e.key === 'Home' ? 0 : kept.value)
+    return
+  }
+  if ((e.key === 'l' || e.key === 'L') && !e.shiftKey && !e.repeat && !takesLetters(e.target)) {
+    e.preventDefault()
+    toggleLoop()
     return
   }
   const left = e.code === 'BracketLeft' || e.key === '['
@@ -732,6 +766,7 @@ onBeforeUnmount(() => {
           <Play v-else class="size-4" />
         </TipButton>
         <TimelineClock :duration="kept" class="mx-1.5" />
+        <TipButton label="Loop range" tip="Loop range (L)" :pressed="!!loopRange" @click="toggleLoop"><Repeat class="size-4" /></TipButton>
         <span class="mx-1 h-4 w-px bg-border" aria-hidden="true" />
       </template>
       <ElfPopover v-if="!slim">
@@ -1075,6 +1110,7 @@ onBeforeUnmount(() => {
           <div class="pointer-events-none absolute inset-y-0 left-9 top-6 z-20 overflow-hidden sm:left-36" :style="{ width: `${contentW}px` }" aria-hidden="true">
             <div v-if="keptLeft > 0.5" class="absolute inset-y-0 left-0 bg-background/60" :style="{ width: `${keptLeft}px` }" />
             <div v-if="contentW > keptRight + 0.5" class="absolute inset-y-0 bg-background/60" :style="{ left: `${keptRight}px`, right: 0 }" />
+            <div v-if="loopRange" class="absolute inset-y-0 bg-primary/[0.08]" :style="{ left: `${(origin + loopRange.start) * pps}px`, width: `${(loopRange.end - loopRange.start) * pps}px` }" />
             <div v-if="snapGuide !== null" class="absolute inset-y-0 w-px bg-primary" :style="{ left: `${snapGuide * pps}px` }" />
             <TimelinePlayhead :pps="pps" :duration="kept" :origin="origin" :knob="false" />
           </div>

@@ -33,7 +33,7 @@ import { isTyping, overlayOpen, takesArrows, takesLetters, takesSpace } from '..
 import { busy, downloadPng } from '../composables/useExport'
 import { AudioPlayer } from '../ascii/audio/player'
 import {
-  audioSpec, clipPcm, originalPcm, previewSettings, playhead, previewMuted, previewVolume, shapedEnvelopes, timelineDuration, transport, transportHandlers,
+  audioSpec, clipPcm, loopRange, originalPcm, previewSettings, playhead, previewMuted, previewVolume, shapedEnvelopes, timelineDuration, transport, transportHandlers,
 } from '../composables/useAudioTimeline'
 
 /** `source` is what is shown (cropped and trimmed); `base` is the file as loaded, which the edit controls work on. */
@@ -328,6 +328,8 @@ function requestRender() {
 
 function bind(source: FrameSource) {
   unsub?.()
+  looping = false
+  lastT = 0
   player.stop()
   unsub = source.subscribe(() => {
     requestRender()
@@ -388,11 +390,45 @@ function follow(src: FrameSource) {
   if (isPlaying !== playing.value) playing.value = isPlaying
   if (!src.isAnimated || src.live || audioBlocked.value) return
   if (isPlaying) {
+    if (loopJump(src)) return
     if (!player.wanted) player.start(src.time)
     else player.frame(src.time)
   } else if (player.wanted) {
     player.stop()
   }
+}
+// Loop range (preview only). `looping` is true from the jump until its seek has landed: frames that arrive meanwhile still
+// report the old time (a video seeks asynchronously), so they must neither jump again nor resync the sound to it.
+let looping = false
+let lastT = 0
+/**
+ * While playing inside a loop range: at its end (or when the source wrapped by itself right after it) seeks back to its
+ * start and restarts the sound there, as a normal seek while playing does. Never during an export or recording (`locked`).
+ * Returns true when it took over this frame.
+ */
+function loopJump(src: FrameSource): boolean {
+  const r = loopRange.value
+  const t = src.time
+  const prev = lastT
+  lastT = t
+  if (looping) return true
+  if (!r || locked.value) return false
+  const wrapped = t < prev - 0.5 && prev > r.end - 0.5
+  if (t < r.end && !wrapped) return false
+  looping = true
+  lastT = r.start
+  transport.time.value = r.start
+  playhead.value = r.start
+  void src.seek(r.start).then(() => {
+    if (src !== props.source) return // bind() already reset the flag for the new source
+    looping = false
+    lastT = src.time
+    if (src.playing && !audioBlocked.value && !locked.value) player.start(src.time)
+    requestRender()
+  }, () => {
+    if (src === props.source) looping = false
+  })
+  return true
 }
 /** Moves the playhead (timeline editor, keyboard): same path as scrubbing the slider, and respects the export / recording lock. */
 function seekTo(t: number) {
@@ -401,6 +437,7 @@ function seekTo(t: number) {
   const target = Math.min(Math.max(0, t), src.duration)
   transport.time.value = target
   playhead.value = target
+  lastT = target // a manual seek is not a wrap
   void src.seek(target).then(requestRender)
 }
 /** Browsers start audio only after a gesture; any pointer or key press lets a suspended context resume. */
@@ -431,6 +468,14 @@ function togglePlay() {
     player.stop()
   } else {
     player.unlock()
+    // Playing from outside the loop range starts at its beginning.
+    const r = loopRange.value
+    if (r && !locked.value && (src.time < r.start - 0.02 || src.time >= r.end - 0.02)) {
+      transport.time.value = r.start
+      playhead.value = r.start
+      void src.seek(r.start)
+    }
+    lastT = src.time
     src.play()
   }
   playing.value = src.playing
