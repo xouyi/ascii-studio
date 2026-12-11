@@ -6,3 +6,4 @@ dist
 .vite
 .vercel
 .env
+.claude/worktrees/
