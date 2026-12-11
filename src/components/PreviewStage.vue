@@ -752,9 +752,10 @@ function fmt(t: number): string {
   <div ref="stageEl" class="flex min-h-0 min-w-0 flex-1 flex-col gap-2 bg-background" :class="fullscreen ? 'fixed inset-0 z-40' : ''">
     <div v-if="!fullscreen" class="flex min-w-0 items-center gap-2">
       <span class="min-w-0 flex-1 truncate text-xs text-muted-foreground tabular-nums">{{ info }}</span>
+      <!-- The tooltip trigger writes its own data-state on the toggle, so the pressed look comes from the refs, not data-[state=on]. -->
       <ElfTooltip>
         <ElfTooltipTrigger as-child>
-          <ElfToggle v-model="cropMode" class="size-8 px-0 max-lg:size-10 data-[state=on]:bg-accent data-[state=on]:text-primary" aria-label="Crop">
+          <ElfToggle v-model="cropMode" class="size-8 px-0 max-lg:size-10" :class="cropMode ? 'bg-primary/15 text-primary ring-1 ring-primary/50 hover:bg-primary/20 hover:text-primary' : ''" aria-label="Crop">
             <Crop class="size-4" aria-hidden="true" />
           </ElfToggle>
         </ElfTooltipTrigger>
@@ -762,7 +763,7 @@ function fmt(t: number): string {
       </ElfTooltip>
       <ElfTooltip>
         <ElfTooltipTrigger as-child>
-          <ElfToggle v-model="compare" class="size-8 px-0 max-lg:size-10 data-[state=on]:bg-accent data-[state=on]:text-primary" aria-label="Compare with original">
+          <ElfToggle v-model="compare" class="size-8 px-0 max-lg:size-10" :class="compare ? 'bg-primary/15 text-primary ring-1 ring-primary/50 hover:bg-primary/20 hover:text-primary' : ''" aria-label="Compare with original">
             <SquareSplitHorizontal class="size-4" aria-hidden="true" />
           </ElfToggle>
         </ElfTooltipTrigger>
