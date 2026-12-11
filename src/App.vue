@@ -999,6 +999,26 @@ function removeClip(id: string) {
   if (gone) disposeEntries([gone])
   resetHistory() // back to one file: undo cannot cross that
 }
+/** Removes several clips in one commit (never all: the first one stays). Same rules as removeClip for undo and the collapse. */
+function removeMany(ids: string[]) {
+  if (!seqEditable()) return
+  const list = edit.seq!.clips
+  const drop = new Set(ids)
+  if (list.every((c) => drop.has(c.id))) drop.delete(list[0]!.id)
+  const gone = list.filter((c) => drop.has(c.id)).map((c) => c.id)
+  if (gone.length === 0) return
+  const keeps = list.length - gone.length >= 2
+  edit.seq!.clips = list.filter((c) => !drop.has(c.id))
+  const entries = gone.map((id) => [id, seqRuntime.get(id)] as const)
+  commitSequence()
+  for (const [id] of entries) seqRuntime.delete(id)
+  if (keeps) {
+    for (const [id, e] of entries) if (e) bury(id, e)
+    return
+  }
+  disposeEntries(entries.flatMap(([, e]) => (e ? [e] : [])))
+  resetHistory()
+}
 function moveClipTo(id: string, index: number) {
   if (!seqEditable() || !Number.isFinite(index)) return
   const list = edit.seq!.clips
@@ -1292,6 +1312,16 @@ function setAllLengths(seconds: number) {
   for (const c of pics) c.length = len
   commitSequence()
 }
+/** One length for the given pictures in one commit. */
+function setLengths(ids: string[], seconds: number) {
+  if (!seqEditable() || !Number.isFinite(seconds)) return
+  const len = cleanImageLength(seconds)
+  const want = new Set(ids)
+  const pics = edit.seq!.clips.filter((c) => want.has(c.id) && c.kind === 'image' && clipLength(c, 0) !== len)
+  if (pics.length === 0) return
+  for (const c of pics) c.length = len
+  commitSequence()
+}
 function setAllTransitions(kind: TransitionKind, duration: number) {
   if (!seqEditable()) return
   const t = cleanTransition({ kind, duration })
@@ -1526,6 +1556,8 @@ onMounted(() => {
   sequenceHandlers.duplicate = duplicateClipAt
   sequenceHandlers.split = splitClipAt
   sequenceHandlers.remove = removeClip
+  sequenceHandlers.removeMany = removeMany
+  sequenceHandlers.setLengths = setLengths
   sequenceHandlers.setLength = setClipLength
   sequenceHandlers.setTrim = setClipTrim
   sequenceHandlers.setTransition = setClipTransition

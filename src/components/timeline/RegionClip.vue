@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
+import { ElfContextMenu, ElfContextMenuContent, ElfContextMenuItem, ElfContextMenuSeparator, ElfContextMenuShortcut, ElfContextMenuTrigger } from '@xouyi/elfui'
 import { ArrowRightToLine } from '@lucide/vue'
-import { moveRegion, resizeRegion, type RegionBase, type RegionKind } from '../../ascii/regions'
-import { updateRegion } from '../../composables/useAudioTimeline'
+import { MAX_REGIONS, MIN_REGION_LENGTH, moveRegion, resizeRegion, type RegionBase, type RegionKind } from '../../ascii/regions'
+import { audioSpec, duplicateRegion, removeRegion, splitRegion, transport, updateRegion } from '../../composables/useAudioTimeline'
 import { clearSnapGuide, guideFor } from './snapGuide'
 import { formatTime } from './timelineMath'
 
@@ -25,7 +26,7 @@ const props = defineProps<{
   /** The other regions of the same kind. */
   others: () => { start: number; end: number }[]
 }>()
-const emit = defineEmits<{ select: [kind: RegionKind, id: string]; drag: [active: boolean] }>()
+const emit = defineEmits<{ select: [kind: RegionKind, id: string, user?: boolean]; drag: [active: boolean] }>()
 
 const look = computed(() => props.kind === 'look')
 /** Drawn only up to the timeline end (and not at all when it lies wholly beyond it). */
@@ -156,6 +157,24 @@ function lost(e: PointerEvent) {
 }
 onBeforeUnmount(() => finish(false))
 
+// Context menu: the same actions as the region's inspector row and keys.
+const list = computed(() => (props.kind === 'look' ? audioSpec.lookRegions : audioSpec.fxRegions))
+const full = computed(() => list.value.length >= MAX_REGIONS)
+const canSplit = computed(() => {
+  const t = transport.time.value
+  return t >= props.region.start + MIN_REGION_LENGTH && t <= props.end - MIN_REGION_LENGTH && !full.value
+})
+function menu() {
+  if (!props.selected) emit('select', props.kind, props.region.id)
+}
+function split() {
+  if (splitRegion(props.kind, props.region.id, transport.time.value)) emit('select', props.kind, props.region.id, false)
+}
+function dup() {
+  const id = duplicateRegion(props.kind, props.region.id)
+  if (id) emit('select', props.kind, id, false)
+}
+
 function key(e: KeyboardEvent) {
   if (e.target !== e.currentTarget) return
   if (e.key === 'Enter') {
@@ -166,8 +185,9 @@ function key(e: KeyboardEvent) {
 </script>
 
 <template>
+  <ElfContextMenu v-if="visible">
+  <ElfContextMenuTrigger as-child>
   <div
-    v-if="visible"
     class="absolute top-1 touch-none select-none overflow-hidden rounded-md border text-foreground outline-none focus-visible:ring-2"
     :class="[
       look ? 'border-track-look focus-visible:ring-track-look' : 'border-track-fx focus-visible:ring-track-fx',
@@ -188,6 +208,7 @@ function key(e: KeyboardEvent) {
     @pointercancel="cancel"
     @lostpointercapture="lost"
     @keydown="key"
+    @contextmenu="menu"
   >
     <svg class="pointer-events-none absolute inset-0 size-full" aria-hidden="true">
       <polygon v-if="fadeInPx > 1" class="fill-background/50" :points="`0,0 ${fadeInPx},0 0,${height - 8}`" />
@@ -205,4 +226,12 @@ function key(e: KeyboardEvent) {
     <div data-part="left" class="absolute inset-y-0 left-0 z-[3] cursor-ew-resize border-l-2 border-transparent hover:border-foreground/70 hover:bg-foreground/15" :style="{ width: `${edgePx}px` }" />
     <div data-part="right" class="absolute inset-y-0 right-0 z-[3] cursor-ew-resize border-r-2 border-transparent hover:border-foreground/70 hover:bg-foreground/15" :style="{ width: `${edgePx}px` }" />
   </div>
+  </ElfContextMenuTrigger>
+  <ElfContextMenuContent class="w-52">
+    <ElfContextMenuItem :disabled="!canSplit" @select="split">Split at playhead<ElfContextMenuShortcut>S</ElfContextMenuShortcut></ElfContextMenuItem>
+    <ElfContextMenuItem :disabled="full" @select="dup">Duplicate<ElfContextMenuShortcut>Ctrl+D</ElfContextMenuShortcut></ElfContextMenuItem>
+    <ElfContextMenuSeparator />
+    <ElfContextMenuItem variant="destructive" @select="removeRegion(kind, region.id)">Delete<ElfContextMenuShortcut>Del</ElfContextMenuShortcut></ElfContextMenuItem>
+  </ElfContextMenuContent>
+  </ElfContextMenu>
 </template>

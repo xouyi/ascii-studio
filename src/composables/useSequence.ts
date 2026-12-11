@@ -48,6 +48,8 @@ export const sequenceHandlers: {
   duplicate?: (id: string) => Promise<string | null>
   split?: (id: string | null) => Promise<string | null>
   remove?: (id: string) => void
+  removeMany?: (ids: string[]) => void
+  setLengths?: (ids: string[], seconds: number) => void
   setLength?: (id: string, seconds: number) => void
   setTrim?: (id: string, start: number, end: number) => void
   setTransition?: (index: number, kind: TransitionKind, duration: number) => void
@@ -82,6 +84,14 @@ export const sequenceActions = {
   },
   remove(id: string): void {
     sequenceHandlers.remove?.(id)
+  },
+  /** Removes several clips in one step (the first clip stays when all are given). */
+  removeMany(ids: string[]): void {
+    sequenceHandlers.removeMany?.(ids)
+  },
+  /** One length for the given pictures (one undo step). */
+  setLengths(ids: string[], seconds: number): void {
+    sequenceHandlers.setLengths?.(ids, seconds)
   },
   /** A picture's length in seconds. */
   setLength(id: string, seconds: number): void {

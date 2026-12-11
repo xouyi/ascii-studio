@@ -5,8 +5,9 @@ import { ChevronLeft, ChevronRight, Copy, RotateCcw, Scissors, Trash2 } from '@l
 import { MAX_IMAGE_LENGTH, MIN_IMAGE_LENGTH } from '../../ascii/sequenceTimeline'
 import { sequenceActions, sequenceState, type SeqClipView } from '../../composables/useSequence'
 import { beats } from '../../composables/useBeats'
-import { audioEndTime, transport } from '../../composables/useAudioTimeline'
+import { transport } from '../../composables/useAudioTimeline'
 import TipButton from './TipButton.vue'
+import { canSpreadFrom, fitLengthOf } from './sequenceFit'
 import { formatTime } from './timelineMath'
 
 // The row for the selected clip of a sequence: a picture's length, or a GIF's / video's In and Out (typed here, or drag the
@@ -18,21 +19,14 @@ const index = computed(() => sequenceState.clips.value.findIndex((c) => c.id ===
 const count = computed(() => sequenceState.clips.value.length)
 const locked = transport.locked
 const round2 = (v: number) => Math.round(v * 100) / 100
-/** The picture's length that makes the whole sequence end with the last audio clip; null when there is no audio or it cannot. */
-const fitLength = computed(() => {
-  if (props.clip.kind !== 'image' || audioEndTime.value <= 0) return null
-  const end = sequenceState.clips.value.reduce((m, c) => Math.max(m, c.start + c.length), 0)
-  const len = props.clip.length + (audioEndTime.value - end)
-  return Math.abs(len - props.clip.length) < 0.01 || len < MIN_IMAGE_LENGTH || len > MAX_IMAGE_LENGTH ? null : len
-})
+const fitLength = computed(() => fitLengthOf(props.clip))
 function fit() {
   if (fitLength.value !== null) sequenceActions.setLength(props.clip.id, fitLength.value)
 }
 const pictures = computed(() => sequenceState.clips.value.filter((c) => c.kind === 'image'))
 const allSame = computed(() => pictures.value.every((c) => Math.abs(c.length - props.clip.length) < 0.0005))
-const seqEnd = computed(() => sequenceState.clips.value.reduce((m, c) => Math.max(m, c.start + c.length), 0))
 /** Spread has something to do: audio exists and the pictures differ or the end is off. */
-const canSpread = computed(() => audioEndTime.value > 0 && pictures.value.length > 0 && (!allSame.value || Math.abs(seqEnd.value - audioEndTime.value) >= 0.002))
+const canSpread = computed(() => canSpreadFrom(props.clip))
 const beatsOpen = ref(false)
 const canBeat = computed(() => beats.value.length >= 2)
 function cut(every: number) {

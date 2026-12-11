@@ -205,6 +205,18 @@ export function nudgeStart(start: number, delta: number, timelineEnd = 0, minSta
   return s
 }
 
+/**
+ * Limits a shift shared by several clips (their starts at drag start): none goes below `minStart` (or 0) or starts past
+ * `timelineEnd - MIN_CLIP_DURATION` (when the timeline is known). The lower bound wins when the group cannot fit.
+ */
+export function limitGroupDelta(starts: number[], delta: number, timelineEnd = 0, minStart = 0): number {
+  if (starts.length === 0) return delta
+  const lo = Math.min(0, minStart)
+  let d = delta
+  if (timelineEnd > 0) d = Math.min(d, Math.max(lo, timelineEnd - MIN_CLIP_DURATION) - Math.max(...starts))
+  return Math.max(d, lo - Math.min(...starts))
+}
+
 // ------------------------------------------------------------------ the video's trim (ruler = the whole source)
 // Engine times ("output time") start at the first kept frame; the ruler starts at the source's 0. With `origin` = the
 // trim start, a time t of the engine sits at origin + t on the ruler.

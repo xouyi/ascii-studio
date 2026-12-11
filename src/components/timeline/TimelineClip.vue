@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { updateClip } from '../../composables/useAudioTimeline'
+import { audioSpec, updateClip } from '../../composables/useAudioTimeline'
 import type { AudioClipSpec } from '../../ascii/audio/types'
 import ClipWaveform from './ClipWaveform.vue'
 import { clearSnapGuide, guideFor } from './snapGuide'
-import { dragFade, fadeHandlePx, formatTime, moveClip, trimLeft, trimRight } from './timelineMath'
+import { dragFade, fadeHandlePx, formatTime, limitGroupDelta, moveClip, trimLeft, trimRight } from './timelineMath'
 
 // One block on an audio lane. Pointer drags (mouse, touch, pen) change the clip through updateClip, always computed
 // from the values at drag start. Part under the pointer: body = move, left/right = trim, fade-in/fade-out = fades.
@@ -24,8 +24,11 @@ const props = defineProps<{
   visTo: number
   /** Snap targets (s) for this clip: everything except its own edges. */
   targets: () => number[]
+  /** All selected clips (this one included) when it is one of several; a body drag moves them together. Empty otherwise. */
+  group?: string[]
 }>()
-const emit = defineEmits<{ select: [id: string]; drag: [active: boolean] }>()
+// `toggle`: Shift / Ctrl / Cmd held, the click adds or removes the clip from the selection.
+const emit = defineEmits<{ select: [id: string, toggle: boolean]; drag: [active: boolean] }>()
 
 const left = computed(() => (props.origin + props.clip.start) * props.pps)
 const width = computed(() => Math.max(2, props.clip.duration * props.pps))
@@ -54,6 +57,10 @@ interface Drag {
   alt: boolean
   orig: AudioClipSpec
   el: HTMLElement
+  /** Body drag of one of several selected clips: every one's values at the start (this clip included). */
+  group: AudioClipSpec[]
+  /** A plain press on a selected group member only narrows the selection when it turns out to be a click. */
+  clickSelects: boolean
 }
 let drag: Drag | null = null
 let raf = 0
@@ -79,8 +86,15 @@ function apply(d: Drag) {
   const opts = { targets: tg, threshold: d.alt ? 0 : SNAP_PX / props.pps, timelineEnd: props.timelineEnd, minStart: props.minStart }
   if (d.part === 'body') {
     const r = moveClip(o, dt, opts)
-    updateClip(o.id, r)
-    guideFor([r.start, r.start + o.duration], tg, props.origin)
+    if (d.group.length > 1) {
+      // The dragged clip snaps as usual; the shift is then limited so no member leaves the allowed range.
+      const delta = limitGroupDelta(d.group.map((g) => g.start), r.start - o.start, props.timelineEnd, props.minStart)
+      for (const g of d.group) updateClip(g.id, { start: g.start + delta })
+      guideFor([o.start + delta, o.start + delta + o.duration], tg, props.origin)
+    } else {
+      updateClip(o.id, r)
+      guideFor([r.start, r.start + o.duration], tg, props.origin)
+    }
   } else if (d.part === 'left') {
     const r = trimLeft(o, dt, opts)
     updateClip(o.id, r)
@@ -107,6 +121,7 @@ function finish(revert: boolean) {
   clearSnapGuide()
   if (d.moved) {
     if (revert) {
+      for (const g of d.group) updateClip(g.id, { start: g.start })
       const o = d.orig
       updateClip(o.id, { start: o.start, offset: o.offset, duration: o.duration, fadeIn: o.fadeIn, fadeOut: o.fadeOut })
     }
@@ -132,14 +147,22 @@ function down(e: PointerEvent) {
   if (e.pointerType === 'mouse' && e.button !== 0) return
   const root = e.currentTarget as HTMLElement
   const part = ((e.target as HTMLElement).dataset?.part as Part | undefined) ?? 'body'
-  emit('select', props.clip.id)
+  if (e.shiftKey || e.ctrlKey || e.metaKey) {
+    // A modifier click only changes the selection; no drag starts.
+    emit('select', props.clip.id, true)
+    root.focus({ preventScroll: true })
+    e.preventDefault()
+    return
+  }
+  const grouped = part === 'body' && !!props.group && props.group.length > 1 && props.group.includes(props.clip.id)
+  if (!grouped) emit('select', props.clip.id, false)
   root.focus({ preventScroll: true })
   try {
     root.setPointerCapture(e.pointerId)
   } catch {
     /* pointer already gone */
   }
-  drag = { part, pid: e.pointerId, x0: e.clientX, moved: false, lastX: e.clientX, alt: e.altKey, orig: { ...props.clip }, el: root }
+  drag = { part, pid: e.pointerId, x0: e.clientX, moved: false, lastX: e.clientX, alt: e.altKey, orig: { ...props.clip }, el: root, group: grouped ? audioSpec.clips.filter((c) => props.group!.includes(c.id)).map((c) => ({ ...c })) : [], clickSelects: grouped }
   window.addEventListener('keydown', onEsc, true)
   e.preventDefault()
 }
@@ -160,6 +183,7 @@ function up(e: PointerEvent) {
   apply(d)
   release(e)
   finish(false)
+  if (d.clickSelects && !d.moved) emit('select', props.clip.id, false)
 }
 function cancel(e: PointerEvent) {
   const d = drag
@@ -181,8 +205,12 @@ function key(e: KeyboardEvent) {
   if (e.target !== e.currentTarget) return
   if (e.key === 'Enter') {
     e.preventDefault()
-    emit('select', props.clip.id)
+    emit('select', props.clip.id, false)
   }
+}
+// A right click on a clip outside the selection selects it first (the menu then acts on it).
+function menu() {
+  if (!props.selected) emit('select', props.clip.id, false)
 }
 </script>
 
@@ -206,6 +234,7 @@ function key(e: KeyboardEvent) {
     @pointercancel="cancel"
     @lostpointercapture="lost"
     @keydown="key"
+    @contextmenu="menu"
   >
     <ClipWaveform
       class="text-chart-2"

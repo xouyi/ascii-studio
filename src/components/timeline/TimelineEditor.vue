@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ElfButton, ElfPopover, ElfPopoverContent, ElfPopoverTrigger, ElfSlider, ElfTooltip, ElfTooltipContent, ElfTooltipTrigger } from '@xouyi/elfui'
+import { ElfButton, ElfContextMenu, ElfContextMenuContent, ElfContextMenuItem, ElfContextMenuSeparator, ElfContextMenuShortcut, ElfContextMenuTrigger, ElfPopover, ElfPopoverContent, ElfPopoverTrigger, ElfSlider, ElfTooltip, ElfTooltipContent, ElfTooltipTrigger } from '@xouyi/elfui'
 import { Activity, AudioLines, Drum, ChevronDown, ChevronUp, Film, Image, Music, Palette, Pause, Play, Plus, RotateCcw, Volume1, Volume2, VolumeX, ZoomIn, ZoomOut } from '@lucide/vue'
 import { MIN_TRIM } from '../../ascii/edit'
-import { MAX_CLIPS, originalWindow } from '../../ascii/audio/types'
+import { MAX_CLIPS, MIN_CLIP_DURATION, originalWindow } from '../../ascii/audio/types'
 import { pcmDuration } from '../../ascii/audio'
 import { MAX_REGIONS, moveRegion, type RegionKind } from '../../ascii/regions'
 import {
@@ -21,6 +21,7 @@ import ClipInspector from './ClipInspector.vue'
 import ClipWaveform from './ClipWaveform.vue'
 import FxRegionInspector from './FxRegionInspector.vue'
 import LookRegionInspector from './LookRegionInspector.vue'
+import MultiInspector from './MultiInspector.vue'
 import RegionClip from './RegionClip.vue'
 import SequenceInspector from './SequenceInspector.vue'
 import SequenceTrack from './SequenceTrack.vue'
@@ -37,7 +38,7 @@ import TipButton from './TipButton.vue'
 import VideoClip from './VideoClip.vue'
 import VideoInspector from './VideoInspector.vue'
 import { snapGuide } from './snapGuide'
-import { assignLanes, formatTime, fromRuler, laneCount, nudgeStart, nudgeTrimHandle } from './timelineMath'
+import { assignLanes, formatTime, fromRuler, laneCount, limitGroupDelta, nudgeStart, nudgeTrimHandle } from './timelineMath'
 import { useTimelineView } from './useTimelineView'
 
 // The one transport and editor under the preview: play, time, scrubbing, volume, trimming the video and its sound,
@@ -157,11 +158,82 @@ const selectedId = computed<string | null>({
   get: () => rawSelectedId.value,
   set: (v) => {
     rawSelectedId.value = v
+    extraIds.value = []
     clearRegionSelection()
   },
 })
+/** More selected clips besides the primary one (`rawSelectedId`), all of the primary's kind; empty for a single selection. */
+const extraIds = ref<string[]>([])
 const selectedClip = computed(() => clips.value.find((c) => c.id === selectedId.value) ?? null)
 const selectedSeq = computed(() => (seqActive.value ? (sequenceState.clips.value.find((c) => c.id === selectedId.value) ?? null) : null))
+
+/** What a selected id is: an audio clip or a picture-track clip (null for anything else, or an id that is gone). */
+function kindOf(id: string | null): 'audio' | 'seq' | null {
+  if (!id) return null
+  if (clips.value.some((c) => c.id === id)) return 'audio'
+  return seqActive.value && sequenceState.clips.value.some((c) => c.id === id) ? 'seq' : null
+}
+/** Every selected clip of the primary's kind (the primary last); the primary alone when it is a single selection. */
+const selectedAll = computed<string[]>(() => {
+  const p = rawSelectedId.value
+  const k = kindOf(p)
+  if (!p || !k) return p ? [p] : []
+  return [...extraIds.value.filter((id) => id !== p && kindOf(id) === k), p]
+})
+const multiKind = computed(() => (selectedAll.value.length > 1 ? kindOf(rawSelectedId.value) : null))
+const EMPTY: string[] = []
+const selectedSeqIds = computed(() => (kindOf(rawSelectedId.value) === 'seq' ? selectedAll.value : EMPTY))
+const audioGroup = computed(() => (multiKind.value === 'audio' ? selectedAll.value : EMPTY))
+const isSelected = (id: string) => selectedAll.value.includes(id)
+/** Shift / Ctrl / Cmd click on an audio or picture-track clip: adds or removes it; across kinds it is a plain select. */
+function toggleSelect(id: string) {
+  const k = kindOf(id)
+  const cur = rawSelectedId.value
+  if (!k || !cur || kindOf(cur) !== k || selectedRegion.value) {
+    selectedId.value = id
+    return
+  }
+  const all = selectedAll.value
+  if (all.includes(id)) {
+    const rest = all.filter((x) => x !== id)
+    if (rest.length === 0) {
+      selectedId.value = null
+      return
+    }
+    rawSelectedId.value = rest[rest.length - 1]!
+    extraIds.value = rest.slice(0, -1)
+  } else {
+    extraIds.value = all
+    rawSelectedId.value = id
+  }
+}
+const onSelect = (id: string, toggle: boolean) => (toggle ? toggleSelect(id) : (selectedId.value = id))
+/** Selects several ids of one kind (the last becomes the primary). */
+function selectMany(ids: string[]) {
+  if (ids.length === 0) return
+  selectedId.value = ids[ids.length - 1]!
+  extraIds.value = ids.slice(0, -1)
+}
+// Ids that no longer exist drop out; when the primary is gone the most recent survivor takes over.
+watch(
+  () => `${clips.value.map((c) => c.id).join('|')}#${seqActive.value ? sequenceState.clips.value.map((c) => c.id).join('|') : ''}`,
+  () => {
+    if (extraIds.value.length === 0) return
+    let p = rawSelectedId.value
+    let rest = extraIds.value
+    if (!kindOf(p)) {
+      const last = [...rest].reverse().find((id) => kindOf(id))
+      if (!last) {
+        extraIds.value = []
+        return
+      }
+      p = rawSelectedId.value = last
+    }
+    const k = kindOf(p)
+    rest = rest.filter((id) => id !== p && kindOf(id) === k)
+    extraIds.value = rest
+  },
+)
 
 let lastLanes: ReadonlyMap<string, number> = new Map()
 const frozen = ref<ReadonlyMap<string, number> | null>(null)
@@ -209,7 +281,9 @@ const soundWin = computed(() => originalWindow(audioSpec.original, originalPcm.v
 /** Snap targets in engine seconds for a clip or the sound's cuts (their own edges left out by the callers). */
 function engineTargets(skipClip: string | null, skipSound: boolean): number[] {
   const out = [0, kept.value, transport.time.value, -origin.value, srcTotal.value - origin.value]
-  for (const c of clips.value) if (c.id !== skipClip) out.push(c.start, c.start + c.duration)
+  // The other selected clips move with a dragged one, so they are no targets for it.
+  const moving = skipClip && audioGroup.value.includes(skipClip) ? audioGroup.value : EMPTY
+  for (const c of clips.value) if (c.id !== skipClip && !moving.includes(c.id)) out.push(c.start, c.start + c.duration)
   if (!skipSound && originalPcm.value) out.push(soundWin.value.from, soundWin.value.to)
   out.push(...visBeats.value)
   return out
@@ -230,6 +304,7 @@ const regionList = (kind: RegionKind) => (kind === 'look' ? lookRegions.value : 
 /** Selects a region; when the user picked it, the playhead goes into it and the side panel shows its tab. */
 function pickRegion(kind: RegionKind, id: string, user = true) {
   rawSelectedId.value = null
+  extraIds.value = []
   selectRegion(kind, id)
   const r = regionList(kind).find((x) => x.id === id)
   if (!r || !user) return
@@ -248,6 +323,13 @@ function onBaseKey(e: KeyboardEvent) {
   if (e.target !== e.currentTarget || e.key !== 'Enter') return
   e.preventDefault()
   pickBase()
+}
+function splitVideo() {
+  void sequenceActions.split(null).then((id) => { if (id) selectedId.value = id })
+}
+function resetVideo() {
+  if (videoTrim.active.value) transport.resetTrim()
+  transport.setLoopLength(null)
 }
 function addNewRegion(kind: RegionKind) {
   const id = addRegion(kind)
@@ -380,7 +462,12 @@ function onKey(e: KeyboardEvent) {
   }
   if ((e.key === 'Delete' || e.key === 'Backspace') && plain0 && selectedSeq.value && !clipIdOf(t)) {
     e.preventDefault()
-    if (!locked.value) sequenceActions.remove(selectedSeq.value.id)
+    if (!locked.value) {
+      const ids = selectedAll.value
+      if (ids.length > 1) sequenceActions.removeMany(ids)
+      else sequenceActions.remove(selectedSeq.value.id)
+      extraIds.value = []
+    }
     return
   }
   // Split / duplicate of a picture-track clip; returns so the audio-clip branches below never see the same key.
@@ -406,23 +493,61 @@ function onKey(e: KeyboardEvent) {
   const clip = id ? clips.value.find((c) => c.id === id) : undefined
   if (!clip) return
   const plain = !e.ctrlKey && !e.metaKey && !e.altKey
+  // Several selected audio clips: the action covers all of them (one tick, so one undo step).
+  const ids = audioGroup.value.includes(clip.id) ? audioGroup.value : [clip.id]
   if ((e.key === 'Delete' || e.key === 'Backspace') && plain) {
     e.preventDefault()
-    removeClip(clip.id)
+    deleteAudio(ids)
   } else if ((e.key === 's' || e.key === 'S') && plain && !e.shiftKey) {
     e.preventDefault()
-    splitClip(clip.id, transport.time.value)
+    splitAudio(ids)
   } else if ((e.key === 'd' || e.key === 'D') && (e.ctrlKey || e.metaKey) && !e.altKey) {
     e.preventDefault()
-    const c = duplicateClip(clip.id)
-    if (c) selectedId.value = c.id
+    duplicateAudio(ids)
   } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && plain && clipIdOf(t)) {
     e.preventDefault()
+    if (ids.length > 1) {
+      const step = (e.shiftKey ? 1 : 1 / 30) * (e.key === 'ArrowLeft' ? -1 : 1)
+      const members = clips.value.filter((c) => ids.includes(c.id)).map((c) => ({ id: c.id, start: c.start }))
+      const d = limitGroupDelta(members.map((m) => m.start), step, clipEnd.value, -origin.value)
+      for (const m of members) updateClip(m.id, { start: m.start + d })
+      return
+    }
     selectedId.value = clip.id
     const step = (e.shiftKey ? 1 : 1 / 30) * (e.key === 'ArrowLeft' ? -1 : 1)
     updateClip(clip.id, { start: nudgeStart(clip.start, step, clipEnd.value, -origin.value) })
   }
 }
+
+// Actions on audio clips, for the keys and the context menu; `ids` is one clip or the whole selection.
+function deleteAudio(ids: string[]) {
+  for (const id of ids) removeClip(id)
+  extraIds.value = []
+}
+function splitAudio(ids: string[]) {
+  const t = transport.time.value
+  for (const id of ids) splitClip(id, t)
+}
+function duplicateAudio(ids: string[]) {
+  const copies: string[] = []
+  for (const id of ids) {
+    const c = duplicateClip(id)
+    if (c) copies.push(c.id)
+  }
+  selectMany(copies)
+}
+function muteAudio(ids: string[]) {
+  const list = clips.value.filter((c) => ids.includes(c.id))
+  const m = !list.every((c) => c.muted)
+  for (const c of list) updateClip(c.id, { muted: m })
+}
+/** The clips a menu on audio clip `id` acts on: the whole selection when it is part of it. */
+const menuIds = (id: string) => (audioGroup.value.includes(id) ? audioGroup.value : [id])
+const canSplitAudio = (ids: string[]) => {
+  const t = transport.time.value
+  return clips.value.length < MAX_CLIPS && clips.value.some((c) => ids.includes(c.id) && t >= c.start + MIN_CLIP_DURATION && t <= c.start + c.duration - MIN_CLIP_DURATION)
+}
+const allMutedAudio = (ids: string[]) => clips.value.filter((c) => ids.includes(c.id)).every((c) => c.muted)
 
 /** Home / End, trim to the playhead and zoom keys from anywhere outside fields and overlays (the section's onKey does not use them). */
 function onWindowKey(e: KeyboardEvent) {
@@ -802,10 +927,10 @@ onBeforeUnmount(() => {
                 v-if="seqActive"
                 :pps="pps"
                 :height="LANE"
-                :selected-id="selectedId"
+                :selected-ids="selectedSeqIds"
                 :locked="locked"
                 :targets="() => [...stillTargets(), transport.time.value]"
-                @select="selectedId = $event"
+                @select="onSelect"
                 @drag="onOtherDrag"
               />
               <StillClip
@@ -820,8 +945,11 @@ onBeforeUnmount(() => {
                 @select="selectedId = VIDEO"
                 @drag="onOtherDrag"
               />
+              <ElfContextMenu v-else>
+              <!-- display: contents keeps VideoClip's own layout and drag code as they are; the menu catches the bubbled right click -->
+              <ElfContextMenuTrigger as-child>
+              <div class="contents" @contextmenu="selectedId = VIDEO">
               <VideoClip
-                v-else
                 :pps="pps"
                 :start="videoTrim.start.value"
                 :end="videoTrim.end.value"
@@ -836,6 +964,13 @@ onBeforeUnmount(() => {
                 @select="selectedId = VIDEO"
                 @drag="onOtherDrag"
               />
+              </div>
+              </ElfContextMenuTrigger>
+              <ElfContextMenuContent class="w-52">
+                <ElfContextMenuItem :disabled="locked" @select="splitVideo">Split at playhead<ElfContextMenuShortcut>S</ElfContextMenuShortcut></ElfContextMenuItem>
+                <ElfContextMenuItem :disabled="(!trimmed && videoTrim.loop.value === null) || locked" @select="resetVideo">Reset trim</ElfContextMenuItem>
+              </ElfContextMenuContent>
+              </ElfContextMenu>
             </div>
           </div>
 
@@ -906,13 +1041,14 @@ onBeforeUnmount(() => {
               <span class="hidden min-w-0 flex-1 truncate sm:inline">Audio {{ i + 1 }}</span>
             </div>
             <div class="relative shrink-0 bg-muted/30" :style="{ width: `${contentW}px` }" @pointerdown.self="laneDown">
+              <ElfContextMenu v-for="c in row" :key="c.id">
+              <ElfContextMenuTrigger as-child>
               <TimelineClip
-                v-for="c in row"
-                :key="c.id"
                 :clip="c"
                 :pps="pps"
                 :height="AUDIO_LANE"
-                :selected="c.id === selectedId"
+                :selected="isSelected(c.id)"
+                :group="audioGroup"
                 :audio-len="clipAudioLength(c.id)"
                 :origin="origin"
                 :timeline-end="clipEnd"
@@ -920,9 +1056,18 @@ onBeforeUnmount(() => {
                 :vis-from="visFrom"
                 :vis-to="visTo"
                 :targets="() => engineTargets(c.id, false)"
-                @select="selectedId = $event"
+                @select="onSelect"
                 @drag="onClipDrag"
               />
+              </ElfContextMenuTrigger>
+              <ElfContextMenuContent class="w-52">
+                <ElfContextMenuItem :disabled="!canSplitAudio(menuIds(c.id))" @select="splitAudio(menuIds(c.id))">Split at playhead<ElfContextMenuShortcut>S</ElfContextMenuShortcut></ElfContextMenuItem>
+                <ElfContextMenuItem :disabled="full" @select="duplicateAudio(menuIds(c.id))">Duplicate<ElfContextMenuShortcut>Ctrl+D</ElfContextMenuShortcut></ElfContextMenuItem>
+                <ElfContextMenuItem @select="muteAudio(menuIds(c.id))">{{ allMutedAudio(menuIds(c.id)) ? 'Unmute' : 'Mute' }}</ElfContextMenuItem>
+                <ElfContextMenuSeparator />
+                <ElfContextMenuItem variant="destructive" @select="deleteAudio(menuIds(c.id))">Delete<ElfContextMenuShortcut>Del</ElfContextMenuShortcut></ElfContextMenuItem>
+              </ElfContextMenuContent>
+              </ElfContextMenu>
             </div>
           </div>
 
@@ -938,7 +1083,8 @@ onBeforeUnmount(() => {
 
       <!-- one row for whatever is selected, always there so nothing below jumps -->
       <div class="min-h-12 min-w-0 border-t border-border bg-card">
-        <LookRegionInspector v-if="editingLookRegion" :region="editingLookRegion" @select="pickRegion('look', $event, false)" />
+        <MultiInspector v-if="multiKind" :kind="multiKind" :ids="selectedAll" />
+        <LookRegionInspector v-else-if="editingLookRegion" :region="editingLookRegion" @select="pickRegion('look', $event, false)" />
         <FxRegionInspector v-else-if="editingFxRegion" :region="editingFxRegion" @select="pickRegion('fx', $event, false)" />
         <BaseLookInspector v-else-if="baseSelected" @add="addNewRegion('look')" />
         <SequenceInspector v-else-if="selectedSeq" :clip="selectedSeq" @select="selectedId = $event" />
