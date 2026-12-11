@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import {
   ElfButton, ElfDropdownMenu, ElfDropdownMenuContent, ElfDropdownMenuItem, ElfDropdownMenuSeparator, ElfDropdownMenuTrigger,
   ElfTooltip, ElfTooltipContent, ElfTooltipTrigger, toast,
@@ -15,7 +15,6 @@ import { applyLinkOnLoad, copyLookLink } from '../composables/useShareLink'
 import { useThumbnails } from '../composables/useThumbnails'
 import { useUserPresets } from '../composables/useUserPresets'
 import PresetCard from './PresetCard.vue'
-import PresetNameDialog from './PresetNameDialog.vue'
 
 const s = defineModel<Settings>({ required: true })
 const props = defineProps<{ source: FrameSource | null }>()
@@ -101,6 +100,11 @@ function onKey(e: KeyboardEvent) {
 
 type Dialog = { kind: 'save' } | { kind: 'rename'; id: string; label: string }
 const dialogOpen = ref(false)
+
+// Mounted (and its chunk fetched) the first time it is opened.
+const PresetNameDialog = defineAsyncComponent(() => import('./PresetNameDialog.vue'))
+const dialogSeen = ref(false)
+watch(dialogOpen, (v) => { if (v) dialogSeen.value = true })
 const mode = ref<Dialog>({ kind: 'save' })
 const dialogTitle = computed(() => (mode.value.kind === 'save' ? 'Save current look' : 'Rename preset'))
 const dialogConfirm = computed(() => (mode.value.kind === 'save' ? 'Save' : 'Rename'))
@@ -285,6 +289,6 @@ async function onImportFile(e: Event) {
       </ul>
     </section>
 
-    <PresetNameDialog v-model:open="dialogOpen" :title="dialogTitle" :confirm="dialogConfirm" :initial="dialogInitial" @submit="onName" />
+    <PresetNameDialog v-if="dialogSeen" v-model:open="dialogOpen" :title="dialogTitle" :confirm="dialogConfirm" :initial="dialogInitial" @submit="onName" />
   </div>
 </template>

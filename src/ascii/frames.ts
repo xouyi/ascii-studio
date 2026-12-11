@@ -21,6 +21,7 @@ const PRESETS = [
   { id: 'discord-server', group: 'Discord', label: 'Server banner', width: 960, height: 540 },
   { id: 'youtube-banner', group: 'YouTube', label: 'Channel banner', width: 2560, height: 1440 },
   { id: 'youtube-thumbnail', group: 'YouTube', label: 'Thumbnail', width: 1280, height: 720 },
+  { id: 'youtube-video', group: 'YouTube', label: 'Video', width: 1920, height: 1080 },
   { id: 'youtube-shorts', group: 'YouTube', label: 'Shorts', width: 1080, height: 1920 },
   { id: 'instagram-post', group: 'Instagram', label: 'Post', width: 1080, height: 1350 },
   { id: 'instagram-square', group: 'Instagram', label: 'Square post', width: 1080, height: 1080 },

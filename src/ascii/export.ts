@@ -1,7 +1,5 @@
 // Export helpers: PNG, TXT, clipboard, WebM/MP4 recording and GIF encoding.
 
-import { applyPalette, GIFEncoder, quantize } from 'gifenc'
-import { ArrayBufferTarget, Muxer } from 'mp4-muxer'
 import { Converter, rowsFor, type AsciiFrame } from './convert'
 import type { Pcm } from './audio/types'
 import { AsciiPipeline, buildOptions } from './pipeline'
@@ -648,6 +646,8 @@ async function encodeVideo(
   const mark = opts.watermark ? makeWatermark(size.width, size.height, s.bgColor, false) : null
   const pool = parallel ? workerRenderer(Math.max(2, Math.min(6, cores - 2))) : localRenderer()
 
+  // The muxer is its own chunk, fetched when the first video export starts.
+  const { ArrayBufferTarget, Muxer } = await import('mp4-muxer')
   const target = new ArrayBufferTarget()
   const muxer = new Muxer({
     target,
@@ -750,14 +750,20 @@ async function encodeVideo(
     optionCache.set(i, made)
     return made
   }
-  // Frame capture converts a source frame once and reuses it for the output frames it covers, with the options of the first
-  // of them. A column count that moves with the sound would be late on those repeats, so such an export reads every output
-  // frame by seeking instead (slower, exact, like looped videos and sequences).
+  // Frame capture converts a source frame once and reuses it for the output frames it covers. When the column count moves
+  // with the sound those frames can need different grids, so the capture converts a frame once per grid its slots need
+  // (see `settle`); a slot whose grid was not prepared is read by seeking instead, so the result stays exact.
   let colsVary = false
   if (settingsAt) {
     for (let i = 0; i < total && !colsVary; i++) colsVary = settingsAt(slotTime(i)).fxCols !== undefined
   }
-  if (colsVary) plan.notes.push('Columns follow the sound, so every frame is read one by one (slower).')
+  // Converter options are plain numbers and flags, so their text tells two looks apart (and equal ones together).
+  const lookKeys = new WeakMap<object, string>()
+  const lookKey = (c: FrameOptions['convert']) => {
+    let k = lookKeys.get(c)
+    if (k === undefined) lookKeys.set(c, (k = JSON.stringify(c)))
+    return k
+  }
   // A still picture with a clock looks the same at every moment: its id lets the converter read the pixels once, not per frame.
   const stillId = source.kind === 'image' ? source.frameId : undefined
   const view = (from: Pick<FrameReader, 'draw'>) => ({ width: source.width, height: source.height, draw: from.draw.bind(from), frameId: stillId })
@@ -812,28 +818,33 @@ async function encodeVideo(
   }
 
   // A few captured frames are kept and compared with seeked ones at the end, see below.
-  // `slot` is the output frame whose options (see optsFor) the captured frame was converted with.
-  const samples: { i: number; glyph: Uint16Array; slot: number }[] = []
+  // `convert` is the convert-side options the captured frame was made with.
+  const samples: { i: number; glyph: Uint16Array; convert: FrameOptions['convert'] }[] = []
   let scan: FrameScan | null = null
   try {
     const lanes: Promise<void>[] = []
-    if (useScan && !colsVary && parallel && readers.length > 0 && source.scan) {
+    if (useScan && parallel && readers.length > 0 && source.scan) {
       // Fast path: play the clip through quickly and take every frame the browser shows. Decoding
       // in order is far cheaper than seeking; frames the browser skipped go to `todo` and are
       // fetched by the extra decoders meanwhile.
       scanning = true
       const converter = new Converter()
       const from = view(source)
-      let prev: { t: number; frame: AsciiFrame; slot: number } | null = null
+      // `frame` is the conversion for the first output slot it serves (`convert` its options). With a moving column count,
+      // `variants` also holds the conversions for the other grids its later slots need, by lookKey.
+      let prev: { t: number; frame: AsciiFrame; convert: FrameOptions['convert']; variants: Map<string, AsciiFrame> } | null = null
       let gap = Infinity // shortest time between two source frames seen so far
       let nextSlot = 0
       const sampleEvery = Math.max(1, Math.floor(total / (SCAN_SAMPLES + 1)))
       /** Output frames before `until` show the last captured frame, unless it is too old for them. */
       const settle = (until: number) => {
         for (const end = Math.min(total, until); nextSlot < end; nextSlot++) {
-          if (prev && slotTime(nextSlot) - prev.t <= gap * 1.25 + 1e-4) {
-            dispatch(nextSlot, prev.frame)
-            if (nextSlot % sampleEvery === sampleEvery - 1 && nextSlot + 1 < total) samples.push({ i: nextSlot, glyph: prev.frame.glyph.slice(), slot: prev.slot })
+          // With a moving column count the slot needs the conversion made for its own grid; without one, the first slot's.
+          const convert = colsVary ? optsFor(nextSlot).convert : prev?.convert
+          const frame = prev && convert ? (colsVary ? prev.variants.get(lookKey(convert)) : prev.frame) : undefined
+          if (prev && frame && convert && slotTime(nextSlot) - prev.t <= gap * 1.25 + 1e-4) {
+            dispatch(nextSlot, frame)
+            if (nextSlot % sampleEvery === sampleEvery - 1 && nextSlot + 1 < total) samples.push({ i: nextSlot, glyph: frame.glyph.slice(), convert })
           } else {
             todo.push(nextSlot)
           }
@@ -847,11 +858,24 @@ async function encodeVideo(
           if (prev) gap = Math.min(gap, t - prev.t)
           const first = Math.ceil((t - 1e-4) * VIDEO_FPS - 0.5)
           settle(first)
-          // The frame is converted once, with the options of the first output frame it will serve (convert-side Audio FX
-          // targets are therefore up to one source frame late on repeats; render-side ones are exact per frame, see dispatch).
+          // The frame is converted with the options of the first output frame it will serve. When the column count follows
+          // the sound it is also converted for every other grid among the slots it is likely to serve (normally one to three,
+          // as columns move in small steps); render-side Audio FX are exact per frame anyway, see dispatch.
           const slot = Math.min(total - 1, Math.max(0, first))
-          const f = converter.convert(from, optsFor(slot).convert)
-          prev = { t, slot, frame: { cols: f.cols, rows: f.rows, glyph: f.glyph.slice(), rgb: f.rgb.slice(), lum: f.lum.slice() } }
+          const copy = (f: AsciiFrame): AsciiFrame => ({ cols: f.cols, rows: f.rows, glyph: f.glyph.slice(), rgb: f.rgb.slice(), lum: f.lum.slice() })
+          const convert = optsFor(slot).convert
+          const frame = copy(converter.convert(from, convert))
+          const variants = new Map<string, AsciiFrame>()
+          if (colsVary) {
+            variants.set(lookKey(convert), frame)
+            const reach = Number.isFinite(gap) ? Math.ceil(gap * 1.25 * VIDEO_FPS) : 3
+            for (let k = slot + 1; k <= Math.min(total - 1, slot + reach); k++) {
+              const c = optsFor(k).convert
+              const key = lookKey(c)
+              if (!variants.has(key)) variants.set(key, copy(converter.convert(from, c)))
+            }
+          }
+          prev = { t, frame, convert, variants }
           if (busy()) scan?.pause()
           wake()
         },
@@ -874,6 +898,7 @@ async function encodeVideo(
       scanning = false
       wake()
     } else {
+      if (colsVary && useScan) plan.notes.push('Columns follow the sound, so every frame is read one by one (slower).')
       for (let i = 0; i < total; i++) todo.push(i)
       for (const r of readers) lanes.push(runLane(r))
     }
@@ -908,7 +933,7 @@ async function encodeVideo(
       let wrong = 0
       for (const sample of samples) {
         check()
-        const convert = optsFor(sample.slot).convert
+        const convert = sample.convert
         const exact = await at(sample.i, convert)
         const off = differ(sample.glyph, exact)
         if (off > 0.02 && off > 0.5 * differ(exact, await at(sample.i + 1, convert))) wrong++
@@ -1056,6 +1081,8 @@ export async function exportGif(source: FrameSource, s: Settings, scale: number,
   if (!source.isAnimated) throw new Error('The source is not animated.')
   // The settings are live while the export runs; every frame must use the ones the plan was made for.
   s = { ...s }
+  // The GIF encoder is its own chunk, fetched when the first GIF export starts (before the source is paused below).
+  const { applyPalette, GIFEncoder, quantize } = await import('gifenc')
   const plan = planGif(source, s, scale, opts.frame)
   const fit = opts.frame ? document.createElement('canvas') : null
   const canvas = document.createElement('canvas')

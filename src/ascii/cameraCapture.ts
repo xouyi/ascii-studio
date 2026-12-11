@@ -3,7 +3,7 @@
 // that the app opens like any other video, so trim, looks and every export work on it.
 // Framework-free. Nothing here touches the network.
 
-import { ArrayBufferTarget, Muxer } from 'mp4-muxer'
+import type { ArrayBufferTarget, Muxer } from 'mp4-muxer'
 import { pickEncoder } from './export'
 import type { FrameSource } from './source'
 
@@ -65,7 +65,7 @@ export class CameraRecorder {
   private ctx: CanvasRenderingContext2D
   private encoder: VideoEncoder | null
   private muxer: Muxer<ArrayBufferTarget> | null
-  private target = new ArrayBufferTarget()
+  private target: ArrayBufferTarget
   private unsub: (() => void) | null
   private timer = 0
   private t0 = performance.now()
@@ -80,11 +80,12 @@ export class CameraRecorder {
   private firstUs = 0
   private endUs = 0
 
-  private constructor(private source: FrameSource, private opts: RecorderOptions, picked: NonNullable<Awaited<ReturnType<typeof pickEncoder>>>, w: number, h: number) {
+  private constructor(private source: FrameSource, private opts: RecorderOptions, picked: NonNullable<Awaited<ReturnType<typeof pickEncoder>>>, w: number, h: number, mux: typeof import('mp4-muxer')) {
+    this.target = new mux.ArrayBufferTarget()
     this.canvas!.width = w
     this.canvas!.height = h
     this.ctx = this.canvas!.getContext('2d', { alpha: false })!
-    this.muxer = new Muxer({
+    this.muxer = new mux.Muxer({
       target: this.target,
       video: { codec: picked.mux, width: w, height: h, frameRate: FPS },
       fastStart: 'in-memory',
@@ -116,7 +117,8 @@ export class CameraRecorder {
     const bitrate = Math.round(Math.min(16e6, Math.max(4e6, w * h * FPS * 0.2)))
     const picked = await pickEncoder(w, h, bitrate, true)
     if (!picked) return null
-    return new CameraRecorder(source, opts, picked, w, h)
+    // The muxer is its own chunk, fetched when the first recording starts.
+    return new CameraRecorder(source, opts, picked, w, h, await import('mp4-muxer'))
   }
 
   /** Milliseconds since the recording started. */

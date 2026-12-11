@@ -1,6 +1,5 @@
 // Frame sources: still image, GIF/animated WebP, video and a procedural demo.
 
-import { parseGIF, decompressFrames } from 'gifuct-js'
 import { drawDemoScene, DEMO_DURATION, DEMO_HEIGHT, DEMO_WIDTH } from './demo'
 
 export type SourceKind = 'image' | 'gif' | 'video' | 'demo'
@@ -849,6 +848,7 @@ async function decodeWithImageDecoder(file: File, buf: ArrayBuffer, type: string
 
 /** Pure JS GIF decode with correct disposal handling (gifuct-js + canvas compositing). */
 async function decodeWithGifuct(file: File, buf: ArrayBuffer): Promise<GifSource | null> {
+  const { parseGIF, decompressFrames } = await import('gifuct-js')
   const gif = parseGIF(buf)
   const raw = decompressFrames(gif, true)
   if (raw.length < 2) return null

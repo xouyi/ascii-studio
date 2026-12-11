@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, defineAsyncComponent, nextTick, ref } from 'vue'
 import { ElfButton, ElfTabs, ElfTabsContent, ElfTabsList, ElfTabsTrigger } from '@xouyi/elfui'
 import type { Settings } from '../ascii/settings'
 import type { FrameSource } from '../ascii/source'
@@ -7,10 +7,12 @@ import { activeFxRegion, baseLook, clearRegionSelection, editingFxRegion, editin
 import { settingsTab, type SettingsTab } from '../composables/useSettingsTab'
 import { formatTime } from './timeline/timelineMath'
 import AppearanceTab from './AppearanceTab.vue'
-import ExportTab from './ExportTab.vue'
 import PresetsTab from './PresetsTab.vue'
-import ReactiveTab from './ReactiveTab.vue'
 import RegionTiming from './RegionTiming.vue'
+
+// Tabs that are not open at start are their own chunks (App.vue fetches them at idle time).
+const ExportTab = defineAsyncComponent(() => import('./ExportTab.vue'))
+const ReactiveTab = defineAsyncComponent(() => import('./ReactiveTab.vue'))
 
 const settings = defineModel<Settings>({ required: true })
 defineProps<{ source: FrameSource | null }>()

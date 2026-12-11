@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import {
   ElfButton, ElfConfigProvider, ElfDropdownMenu, ElfDropdownMenuContent, ElfDropdownMenuItem, ElfDropdownMenuShortcut, ElfDropdownMenuTrigger, ElfSheet, ElfSheetContent, ElfSheetDescription, ElfSheetHeader, ElfSheetTitle, ElfSpinner, ElfToaster, ElfTooltip, ElfTooltipContent, ElfTooltipProvider, ElfTooltipTrigger, toast,
 } from '@xouyi/elfui'
@@ -13,8 +13,6 @@ import { presetOf } from './ascii/frames'
 import EmptyState from './components/EmptyState.vue'
 import PreviewStage from './components/PreviewStage.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
-import TimelineEditor from './components/timeline/TimelineEditor.vue'
-import ShortcutsDialog from './components/ShortcutsDialog.vue'
 import RecentList from './components/RecentList.vue'
 import QuickExport from './components/QuickExport.vue'
 import { selectMediaFiles } from './ascii/mediaFiles'
@@ -50,6 +48,14 @@ let clock = null as StillClipSource | null
 const loading = ref(false)
 const loadingName = ref('')
 const shortcutsOpen = ref(false)
+// Not needed for the first paint: loaded as their own chunks. The timeline is fetched at idle time right away (it shows as soon
+// as a file opens); the shortcuts dialog is only mounted once it has been opened.
+const loadTimeline = () => import('./components/timeline/TimelineEditor.vue')
+const loadShortcuts = () => import('./components/ShortcutsDialog.vue')
+const TimelineEditor = defineAsyncComponent(loadTimeline)
+const ShortcutsDialog = defineAsyncComponent(loadShortcuts)
+const shortcutsMounted = ref(false)
+watch(shortcutsOpen, (v) => { if (v) shortcutsMounted.value = true })
 const { wide, available, columnOpen, sheetOpen, expanded, toggle: toggleRecent } = useRecentSidebar()
 const toastPosition = computed(() => (wide.value ? 'bottom-right' : 'bottom-center') as 'bottom-right' | 'bottom-center')
 const stage = ref<InstanceType<typeof PreviewStage>>()
@@ -1579,7 +1585,17 @@ function onCopy(e: ClipboardEvent) {
   }
 }
 
+function prefetchChunks() {
+  void loadTimeline().catch(() => {})
+  void loadShortcuts().catch(() => {})
+  void import('./components/ExportTab.vue').catch(() => {})
+  void import('./components/ReactiveTab.vue').catch(() => {})
+}
+
 onMounted(() => {
+  const idle = (window as { requestIdleCallback?: (cb: () => void) => void }).requestIdleCallback
+  if (idle) idle(prefetchChunks)
+  else setTimeout(prefetchChunks, 1500)
   // ?demo=1 (the landing's "Try the demo") opens the demo scene, then the query is dropped.
   const params = new URLSearchParams(location.search)
   if (params.get('demo') === '1') {
@@ -1763,7 +1779,7 @@ defineExpose({ openFile, openDemo })
           </aside>
         </main>
 
-        <ShortcutsDialog v-model:open="shortcutsOpen" />
+        <ShortcutsDialog v-if="shortcutsMounted" v-model:open="shortcutsOpen" />
         <ElfSheet v-if="!wide" v-model:open="sheetOpen">
           <ElfSheetContent id="recent-sidebar" side="left" class="gap-2">
             <ElfSheetHeader>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
 import {
   ElfButton, ElfSelect, ElfSelectContent, ElfSelectGroup, ElfSelectItem, ElfSelectLabel, ElfSelectTrigger, ElfSelectValue,
   ElfTooltip, ElfTooltipContent, ElfTooltipTrigger, toast,
@@ -11,7 +11,6 @@ import { activeFx, addFxRegionHere, addRule, applyFxTo, applyReactivePreset, env
 import Meters from './reactive/Meters.vue'
 import RuleRow from './reactive/RuleRow.vue'
 import { useFxPresets } from '../composables/useFxPresets'
-import PresetNameDialog from './PresetNameDialog.vue'
 import { defaultNewRule, matchingPreset, matchingSaved, rulesKey } from './reactive/logic'
 import SliderField from './SliderField.vue'
 
@@ -40,6 +39,11 @@ const activePreset = computed(() => (savedMatch.value ? null : matchingPreset(ru
 const savedFull = computed(() => saved.isFull())
 const saveBlocked = computed(() => savedFull.value || rules.value.length === 0)
 const dialogOpen = ref(false)
+
+// Mounted (and its chunk fetched) the first time it is opened.
+const PresetNameDialog = defineAsyncComponent(() => import('./PresetNameDialog.vue'))
+const dialogSeen = ref(false)
+watch(dialogOpen, (v) => { if (v) dialogSeen.value = true })
 const dialogInitial = computed(() => (dialogOpen.value ? saved.suggestName() : ''))
 
 const SAVED = 'saved:'
@@ -166,7 +170,7 @@ function add() {
         <ElfTooltipContent>Delete preset</ElfTooltipContent>
       </ElfTooltip>
       </div>
-      <PresetNameDialog v-model:open="dialogOpen" title="Save Audio FX preset" confirm="Save" :initial="dialogInitial" @submit="onSaveName" />
+      <PresetNameDialog v-if="dialogSeen" v-model:open="dialogOpen" title="Save Audio FX preset" confirm="Save" :initial="dialogInitial" @submit="onSaveName" />
     </div>
 
 
