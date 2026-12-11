@@ -1,13 +1,23 @@
 // Turns envelopes into look changes. Pure and deterministic: preview and export call the same functions.
-import type { Settings } from '../settings'
+import { COLS_MAX, COLS_MIN, type Settings } from '../settings'
 import { envelopeAt, type Envelopes } from './analysis'
 import { BANDS, INTENSITY_DEFAULT, MAX_RULES, newId, REACTIVE_TARGETS, type ReactiveRule, type ReactiveSpec, type ReactiveTarget } from './types'
 
+/** Targets that follow the absolute-range formula of `TARGET_RANGES`; every target except `cols`. */
+type RangeTarget = Exclude<ReactiveTarget, 'cols'>
+
 /**
- * [min, max] of every modulatable setting. Mirrors the ranges validated in settings.ts (checked by a script);
- * layout-affecting settings (cols, charset, font...) are deliberately absent and can never be modulated.
+ * [min, max] of every target that works on an absolute range: its value moves by amount/100 * intensity/100 * envelope *
+ * (max - min) and is clamped to [min, max]. Mirrors the ranges validated in settings.ts. Charset, font and the other
+ * layout settings are deliberately absent and can never be modulated.
+ *
+ * `cols` is the one target that is NOT here: its amount is a percentage change of the BASE column count (+100 doubles it
+ * at envelope 1, -50 halves it), so the range formula does not fit. It has its own path (`reactiveCols`): the factor
+ * 1 + sum(amount/100 * intensity/100 * envelope * weight) over all `cols` rules is clamped to COLS_FACTOR_MIN..MAX,
+ * quantised to steps of COLS_STEP (4 % of base) and the result is clamped to the Columns slider's own range. The
+ * result goes to `Settings.fxCols`, never to `cols`, so the output's pixel size stays that of the base look.
  */
-export const TARGET_RANGES: Record<ReactiveTarget, readonly [number, number]> = {
+export const TARGET_RANGES: Record<RangeTarget, readonly [number, number]> = {
   glow: [0, 100],
   brightness: [-100, 100],
   contrast: [-100, 100],
@@ -28,10 +38,28 @@ export const TARGET_RANGES: Record<ReactiveTarget, readonly [number, number]> = 
 export const TARGET_LABELS: Record<ReactiveTarget, string> = {
   glow: 'Glow', brightness: 'Brightness', contrast: 'Contrast', saturation: 'Saturation', vivid: 'Vivid', minBrightness: 'Min brightness', edgeStrength: 'Edge strength',
   zoom: 'Zoom punch', shake: 'Shake', flash: 'Flash', invertFlash: 'Invert flash', hue: 'Hue shift', rgbSplit: 'RGB split', glowSpread: 'Glow spread',
+  cols: 'Columns',
+}
+
+/** Smallest and largest factor of the base column count a `cols` rule may reach (before the slider's own range is applied). */
+export const COLS_FACTOR_MIN = 0.25
+export const COLS_FACTOR_MAX = 2
+/** The factor snaps to multiples of this (4 % of base), so envelope wobble does not change the grid on every frame. */
+export const COLS_STEP = 0.04
+
+/**
+ * Effective column count for a base count and the summed relative change of all `cols` rules (+1 = double, -0.5 = half):
+ * factor = clamp(1 + change, 0.25, 2), rounded to a multiple of 4 %, cols = round(base * factor), clamped to the Columns
+ * slider's range (40..300). Returns `base` itself for a change near zero (the grid is then exactly the base look).
+ */
+export function reactiveCols(base: number, change: number): number {
+  const f = Math.min(COLS_FACTOR_MAX, Math.max(COLS_FACTOR_MIN, 1 + change))
+  const q = Math.round(f / COLS_STEP) * COLS_STEP
+  return Math.min(COLS_MAX, Math.max(COLS_MIN, Math.round(base * q)))
 }
 
 /** The picker headings of the rule target select: ordinary look settings, then the effects made for sound. */
-export const EFFECT_TARGETS: readonly ReactiveTarget[] = ['zoom', 'shake', 'flash', 'invertFlash', 'hue', 'rgbSplit', 'glowSpread']
+export const EFFECT_TARGETS: readonly ReactiveTarget[] = ['zoom', 'shake', 'flash', 'invertFlash', 'hue', 'rgbSplit', 'glowSpread', 'cols']
 export const LOOK_TARGETS: readonly ReactiveTarget[] = REACTIVE_TARGETS.filter((t) => !EFFECT_TARGETS.includes(t))
 
 /** Targets that flash the whole picture. Intensity never raises them above the rule's own amount (photosensitivity). */
@@ -95,7 +123,8 @@ export function shapeEnvelopes(env: Envelopes, spec: Pick<ReactiveSpec, 'sensiti
 /**
  * `settings` with every rule applied at time `t` (s): target += amount/100 * intensity/100 * envelope(band, t) * (max - min),
  * clamped to the target's range. Intensity (0..300 %, default 100) multiplies every rule's amount, except that it never
- * raises flash / invert flash above 100 % (it can still lower them). The copy carries `fxTime = t` so shake moves
+ * raises flash / invert flash above 100 % (it can still lower them). `cols` rules do not use that formula: they set
+ * `fxCols` (see TARGET_RANGES and `reactiveCols`) and leave `cols` alone. The copy carries `fxTime = t` so shake moves
  * identically in the preview and in exports. `env` should come from shapeEnvelopes. Returns the SAME object when the spec is disabled,
  * has no rules, or `env` is null/empty, so a caller can test `result === settings` to skip work; otherwise a new
  * shallow copy (the input is never modified). Rules on one target add up before clamping.
@@ -105,18 +134,31 @@ export function modulate(settings: Settings, spec: ReactiveSpec, env: Envelopes 
   const k = (typeof spec.intensity === 'number' && Number.isFinite(spec.intensity) ? Math.max(0, spec.intensity) : INTENSITY_DEFAULT) / 100
   if (k === 0) return settings
   const out: Settings = { ...settings, fxTime: t }
-  const delta: Partial<Record<ReactiveTarget, number>> = {}
+  const delta: Partial<Record<RangeTarget, number>> = {}
+  let colsChange = 0
   for (const r of spec.rules) {
+    if (r.target === 'cols') {
+      colsChange += (r.amount / 100) * k * envelopeAt(env, r.band, t)
+      continue
+    }
     const range = TARGET_RANGES[r.target]
     if (!range) continue
     const kk = FLASH_TARGETS.includes(r.target) ? Math.min(k, 1) : k
     delta[r.target] = (delta[r.target] ?? 0) + (r.amount / 100) * kk * envelopeAt(env, r.band, t) * (range[1] - range[0])
   }
-  for (const key of Object.keys(delta) as ReactiveTarget[]) {
+  for (const key of Object.keys(delta) as RangeTarget[]) {
     const [lo, hi] = TARGET_RANGES[key]
     out[key] = Math.min(hi, Math.max(lo, settings[key] + delta[key]!))
   }
+  applyCols(out, settings.cols, colsChange)
   return out
+}
+
+/** Puts the effective column count on `out.fxCols` when the summed `cols` change moves it away from the base count. */
+function applyCols(out: Settings, base: number, change: number) {
+  if (change === 0) return
+  const c = reactiveCols(base, change)
+  if (c !== base) out.fxCols = c
 }
 
 /** One weighted source of modulation: rules + intensity, the envelopes shaped for them, and how much of it applies (0..1). */
@@ -148,22 +190,28 @@ export function modulateLayers(settings: Settings, layers: readonly ModulationLa
   }
   if (!live) return settings
   const out: Settings = { ...settings, fxTime: t }
-  const delta: Partial<Record<ReactiveTarget, number>> = {}
+  const delta: Partial<Record<RangeTarget, number>> = {}
+  let colsChange = 0
   for (const l of layers) {
     if (!layerLive(l)) continue
     const k = (typeof l.spec.intensity === 'number' && Number.isFinite(l.spec.intensity) ? Math.max(0, l.spec.intensity) : INTENSITY_DEFAULT) / 100
     const w = Math.min(1, l.weight)
     for (const r of l.spec.rules) {
+      if (r.target === 'cols') {
+        colsChange += (r.amount / 100) * k * envelopeAt(l.env!, r.band, t) * w
+        continue
+      }
       const range = TARGET_RANGES[r.target]
       if (!range) continue
       const kk = FLASH_TARGETS.includes(r.target) ? Math.min(k, 1) : k
       delta[r.target] = (delta[r.target] ?? 0) + (r.amount / 100) * kk * envelopeAt(l.env!, r.band, t) * (range[1] - range[0]) * w
     }
   }
-  for (const key of Object.keys(delta) as ReactiveTarget[]) {
+  for (const key of Object.keys(delta) as RangeTarget[]) {
     const [lo, hi] = TARGET_RANGES[key]
     out[key] = Math.min(hi, Math.max(lo, settings[key] + delta[key]!))
   }
+  applyCols(out, settings.cols, colsChange)
   return out
 }
 
@@ -185,7 +233,8 @@ const r = (band: R['band'], target: R['target'], amount: number): R => ({ band, 
 
 /**
  * Amounts are percent of a target's range at envelope value 1 (zoom: 25 % -> 100 = +25 % scale; shake: 100 = 1.5 cell
- * heights; hue: 100 = 360 degrees; rgbSplit: 100 = 1.5 cell widths). They are tuned against the default look (glow 45,
+ * heights; hue: 100 = 360 degrees; rgbSplit: 100 = 1.5 cell widths; cols: a percentage change of the base column
+ * count instead, -50 = half as many columns, +100 = twice as many; the factor is limited to 0.25x..2x). They are tuned against the default look (glow 45,
  * contrast 10, saturation 145, vivid 60, min brightness 35, edge 50) so no target stays at a limit when every band
  * is at 1. Beat rules keep smoothing low: beat pulses only get the attack side of the smoothing, so a long attack
  * would shave their peaks. Flash amounts of every preset except Strobe are at most SOFT_FLASH_MAX (a pulse never
@@ -230,6 +279,10 @@ export const REACTIVE_PRESETS: ReactivePreset[] = [
     rules: [r('level', 'saturation', -25), r('level', 'minBrightness', -25), r('beat', 'glow', 30), r('beat', 'brightness', 15), r('beat', 'zoom', 25)] },
   { id: 'outline-dance', label: 'Outline dance', group: 'Effects', hint: 'Edges swell (needs outlines)', sensitivity: 55, smoothing: 30,
     rules: [r('bass', 'edgeStrength', 35), r('beat', 'glow', 30), r('mid', 'contrast', 15), r('bass', 'zoom', 20), r('treble', 'rgbSplit', 15)] },
+  { id: 'pixel-pump', label: 'Pixel pump', group: 'Effects', hint: 'Chunky pixels on every hit', sensitivity: 55, smoothing: 10,
+    rules: [r('beat', 'cols', -45), r('bass', 'cols', -25), r('beat', 'glow', 25)] },
+  { id: 'detail-rush', label: 'Detail rush', group: 'Effects', hint: 'Finer detail with highs and level', sensitivity: 55, smoothing: 35,
+    rules: [r('treble', 'cols', 55), r('level', 'cols', 30), r('level', 'vivid', 15)] },
   // ---- Basic (the original four; ids are referenced by saved projects)
   { id: 'bass-glow', label: 'Bass glow', group: 'Basic', hint: 'Bass lights and widens the glow', sensitivity: 55, smoothing: 45,
     rules: [r('bass', 'glow', 50), r('bass', 'glowSpread', 35)] },
@@ -300,14 +353,14 @@ export interface ReactiveSuggestion {
   why: string
 }
 
-/** Largest push (percent of range) Auto will give a target upwards / downwards, so default looks do not hit a limit. */
+/** Largest push (percent of range) Auto will give a target upwards / downwards, so default looks do not hit a limit. `cols` is 0 both ways: Auto never picks it. */
 const AUTO_CAP_UP: Record<ReactiveTarget, number> = {
   glow: 60, brightness: 50, contrast: 45, saturation: 55, vivid: 35, minBrightness: 55, edgeStrength: 50,
-  zoom: 65, shake: 50, flash: SOFT_FLASH_MAX, invertFlash: SOFT_FLASH_MAX, hue: 70, rgbSplit: 55, glowSpread: 60,
+  zoom: 65, shake: 50, flash: SOFT_FLASH_MAX, invertFlash: SOFT_FLASH_MAX, hue: 70, rgbSplit: 55, glowSpread: 60, cols: 0,
 }
 const AUTO_CAP_DOWN: Record<ReactiveTarget, number> = {
   glow: 40, brightness: 50, contrast: 50, saturation: 45, vivid: 50, minBrightness: 40, edgeStrength: 50,
-  zoom: 0, shake: 0, flash: 0, invertFlash: 0, hue: 0, rgbSplit: 0, glowSpread: 0,
+  zoom: 0, shake: 0, flash: 0, invertFlash: 0, hue: 0, rgbSplit: 0, glowSpread: 0, cols: 0,
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))

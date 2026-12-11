@@ -10,7 +10,7 @@ import { CHARSETS, CUSTOM_PALETTE_ID, DEFAULT_SETTINGS, PALETTES, type Preset, t
  */
 export type PresetLook = Omit<
   Settings,
-  'cols' | 'fontId' | 'fontSize' | 'customChars' | 'paletteDark' | 'paletteMid' | 'paletteLight' | 'edgeStrength' | 'zoom' | 'shake' | 'flash' | 'invertFlash' | 'fxTime'
+  'cols' | 'fontId' | 'fontSize' | 'customChars' | 'paletteDark' | 'paletteMid' | 'paletteLight' | 'edgeStrength' | 'zoom' | 'shake' | 'flash' | 'invertFlash' | 'fxTime' | 'fxCols'
 > & {
   customChars?: string
   paletteDark?: string

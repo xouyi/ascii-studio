@@ -1,14 +1,23 @@
 // Glue: source frame -> converter -> renderer, driven by Settings.
 
 import { fxHex } from './fx'
-import { Converter, EDGE_CHARS, type AsciiFrame, type ConvertOptions } from './convert'
+import { Converter, EDGE_CHARS, rowsFor, type AsciiFrame, type ConvertOptions } from './convert'
 import { rampForSettings } from './charset'
 import { measureCharAspect, Renderer, type Layout, type RenderOptions } from './render'
 import { getFont, paletteStops, type Settings } from './settings'
 import type { FrameSource } from './source'
 
-export function buildOptions(s: Settings): { convert: ConvertOptions; render: RenderOptions } {
+/**
+ * Conversion and drawing options for `s`. The grid has `s.fxCols` columns when an Audio FX `cols` rule moved it (else
+ * `s.cols`). Pass the `source` (its size) whenever the result is DRAWN: the render options then carry `baseGrid`, the
+ * grid `s.cols` gives, so the canvas keeps the base look's pixel size. Text-only callers may leave it out.
+ */
+export function buildOptions(s: Settings, source?: { width: number; height: number }): { convert: ConvertOptions; render: RenderOptions } {
   const font = getFont(s.fontId)
+  const charAspect = measureCharAspect(font.family, s.bold)
+  const baseCols = Math.max(1, Math.round(s.cols))
+  const cols = s.fxCols === undefined ? baseCols : Math.max(1, Math.round(s.fxCols))
+  const baseGrid = source && cols !== baseCols ? { cols: baseCols, rows: rowsFor(baseCols, source.width, source.height, charAspect) } : null
   const shades = rampForSettings(s)
   const edge = s.edgeMode !== 'off'
   // With edge mode on, the edge glyphs follow the brightness ramp: they are drawn and exported like
@@ -26,8 +35,8 @@ export function buildOptions(s: Settings): { convert: ConvertOptions; render: Re
   const glowSpread = s.glowSpread ?? 0
   return {
     convert: {
-      cols: s.cols,
-      charAspect: measureCharAspect(font.family, s.bold),
+      cols,
+      charAspect,
       rampLength: shades.length,
       ...(edge ? { edge: { mode: s.edgeMode === 'only' ? 'only' : 'over', strength: s.edgeStrength, glyphBase: shades.length } } : {}),
       brightness: s.brightness,
@@ -53,6 +62,7 @@ export function buildOptions(s: Settings): { convert: ConvertOptions; render: Re
       bgColor: colorFx ? fxHex(s.bgColor, { hue, flash, invertFlash }) : s.bgColor,
       transparentBg: s.transparentBg,
       glow: s.glow,
+      ...(baseGrid ? { baseGrid } : {}),
       // Effect fields only exist while an effect is on, so an unmodulated look builds exactly the options it always did.
       ...(glowSpread > 0 ? { glowSpread } : {}),
       ...(colorFx && !monoFx ? { hue, flash, invertFlash } : {}),
@@ -72,8 +82,8 @@ export class AsciiPipeline {
     this.renderer = new Renderer(canvas)
   }
 
-  options(s: Settings): { convert: ConvertOptions; render: RenderOptions } {
-    return buildOptions(s)
+  options(s: Settings, source?: { width: number; height: number }): { convert: ConvertOptions; render: RenderOptions } {
+    return buildOptions(s, source)
   }
 
   /** Frees the canvas memory of the converter and the renderer (the output canvas included). */
@@ -90,7 +100,7 @@ export class AsciiPipeline {
     s: Settings,
     scale: number | ((natural: Layout) => number),
   ): Layout {
-    const o = this.options(s)
+    const o = this.options(s, source)
     this.ramp = o.render.ramp
     this.frame = this.converter.convert(source, o.convert)
     let k: number

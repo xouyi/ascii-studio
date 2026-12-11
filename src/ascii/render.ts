@@ -37,6 +37,11 @@ export interface RenderOptions {
   invertFlash?: number
   /** Zoom, shake and RGB split: a pixel post-process on the finished picture (see fx.ts). */
   fx?: FxOptions
+  /**
+   * The BASE grid, set only while the frame has a different grid (Audio FX moved the column count). The canvas keeps the
+   * size the base grid has at this scale and the frame's cells share it, so the output size never changes.
+   */
+  baseGrid?: { cols: number; rows: number }
 }
 
 /** Bloom radius multiplier and strength multiplier for a glow spread of 0..100. */
@@ -50,9 +55,13 @@ export interface Layout {
   height: number
   cellW: number
   cellH: number
+  /** Set only when the grid is fitted to a base canvas (see RenderOptions.baseGrid): the font size in px the glyphs are drawn with. */
+  fontPx?: number
 }
 
 const LINE_HEIGHT = 1
+/** Glyph-mask sets kept per renderer (one per recent grid size while the columns follow the sound). */
+const ATLAS_CACHE_MAX = 12
 const MAX_SIDE = 8192
 let measureCtx: CanvasRenderingContext2D | null = null
 
@@ -100,19 +109,31 @@ function makeCanvas(): HTMLCanvasElement {
   return document.createElement('canvas')
 }
 
-export type LayoutOptions = Pick<RenderOptions, 'fontFamily' | 'fontSize' | 'bold'>
+export type LayoutOptions = Pick<RenderOptions, 'fontFamily' | 'fontSize' | 'bold' | 'baseGrid'>
 
-/** Pixel size of the canvas for a grid of cells at the given scale. Needs no Renderer or canvas. */
+/**
+ * Pixel size of the canvas for a grid of cells at the given scale. Needs no Renderer or canvas. With `baseGrid` that
+ * differs from the frame's grid the canvas is the base grid's natural size (so it never changes with the frame's
+ * columns) and the cells are stretched to share it exactly: cellW = width / cols, cellH = height / rows, no gap and no
+ * remainder. The glyph size then follows the cells (the mean of what fits their width and their height), so the text
+ * stays crisp at every grid and the shapes stay within about 3 % of natural.
+ */
 export function layoutFor(frame: Pick<AsciiFrame, 'cols' | 'rows'>, o: LayoutOptions, scale: number): Layout {
   const m = getMeasureCtx()
   const size = o.fontSize * scale
   m.font = fontString(size, o.bold, o.fontFamily)
   const cellW = m.measureText('M').width
   const cellH = size * LINE_HEIGHT
-  let width = Math.ceil(frame.cols * cellW)
-  let height = Math.ceil(frame.rows * cellH)
+  const grid = o.baseGrid ?? frame
+  let width = Math.ceil(grid.cols * cellW)
+  let height = Math.ceil(grid.rows * cellH)
   width += width % 2
   height += height % 2
+  if (o.baseGrid && (frame.cols !== o.baseGrid.cols || frame.rows !== o.baseGrid.rows)) {
+    const cw = width / frame.cols
+    const ch = height / frame.rows
+    return { width, height, cellW: cw, cellH: ch, fontPx: (cw / (cellW / size) + ch / LINE_HEIGHT) / 2 }
+  }
   return { width, height, cellW, cellH }
 }
 
@@ -133,8 +154,11 @@ export class Renderer {
   private glow2 = makeCanvas()
   private atlas = makeCanvas()
   private atlasKey = ''
+  private atlasFamily = ''
   private atlasCellW = 0
   private atlasCellH = 0
+  /** Glyph masks of the most recent sizes (LRU, at most ATLAS_CACHE_MAX): a column count that comes back reuses its masks. */
+  private atlasCache = new Map<string, { aw: number; ah: number; masks: Uint8Array[] }>()
   layout: Layout = { width: 0, height: 0, cellW: 0, cellH: 0 }
 
   constructor(readonly canvas: HTMLCanvasElement) {
@@ -147,6 +171,8 @@ export class Renderer {
     this.layerImg = null
     this.masks = []
     this.atlasKey = ''
+    this.atlasFamily = ''
+    this.atlasCache.clear()
     this.softGeom = ''
     this.softAll = []
     this.softPasses = []
@@ -165,9 +191,25 @@ export class Renderer {
   }
 
   private buildAtlas(o: RenderOptions, size: number, cellW: number, cellH: number) {
-    const key = `${size}|${o.bold}|${o.fontFamily}|${o.ramp.join('')}`
+    // Cell sizes are part of the key: a fitted grid has the same font size family but its own cell size.
+    const family = `${o.bold}|${o.fontFamily}|${o.ramp.join('')}`
+    const key = `${size.toFixed(3)}|${cellW.toFixed(3)}|${cellH.toFixed(3)}|${family}`
     if (key === this.atlasKey) return
     this.atlasKey = key
+    // A new font, weight or glyph list makes every cached size useless.
+    if (family !== this.atlasFamily) {
+      this.atlasFamily = family
+      this.atlasCache.clear()
+    }
+    const hit = this.atlasCache.get(key)
+    if (hit) {
+      this.atlasCache.delete(key)
+      this.atlasCache.set(key, hit)
+      this.atlasCellW = hit.aw
+      this.atlasCellH = hit.ah
+      this.masks = hit.masks
+      return
+    }
     const aw = Math.ceil(cellW) + 2
     const ah = Math.ceil(cellH) + 2
     this.atlasCellW = aw
@@ -193,6 +235,8 @@ export class Renderer {
       }
       return m
     })
+    this.atlasCache.set(key, { aw, ah, masks: this.masks })
+    if (this.atlasCache.size > ATLAS_CACHE_MAX) this.atlasCache.delete(this.atlasCache.keys().next().value!)
   }
 
   private rampIsRowSafe(o: RenderOptions, size: number, cellW: number): boolean {
@@ -209,7 +253,7 @@ export class Renderer {
     const layout = this.computeLayout(frame, o, scale)
     this.layout = layout
     const { width: W, height: H, cellW, cellH } = layout
-    const size = o.fontSize * scale
+    const size = layout.fontPx ?? o.fontSize * scale
     const { canvas, ctx, layer, lctx } = this
 
     if (canvas.width !== W || canvas.height !== H) {
@@ -228,7 +272,8 @@ export class Renderer {
     const rows = frame.rows
 
     // Row strings are only used for the plain ramp: edge glyphs go through the glyph atlas, like the software renderer.
-    if (o.colorMode === 'mono' && o.edgeFrom === undefined && !colorFxActive(o) && this.rampIsRowSafe(o, size, cellW)) {
+    // A fitted grid (stretched cells) also uses the atlas: row strings advance by the font's own glyph width.
+    if (o.colorMode === 'mono' && o.edgeFrom === undefined && layout.fontPx === undefined && !colorFxActive(o) && this.rampIsRowSafe(o, size, cellW)) {
       lctx.font = fontString(size, o.bold, o.fontFamily)
       lctx.fillStyle = o.monoColor
       lctx.textBaseline = 'middle'
@@ -369,7 +414,7 @@ export class Renderer {
     const layout = this.computeLayout(frame, o, scale)
     this.layout = layout
     const { width: W, height: H, cellW, cellH } = layout
-    this.buildAtlas(o, o.fontSize * scale, cellW, cellH)
+    this.buildAtlas(o, layout.fontPx ?? o.fontSize * scale, cellW, cellH)
     this.fillCellColors(frame, o)
     this.blitPixels(frame, W, H, cellW, cellH)
     const layer = new Uint32Array(this.layerImg!.data.buffer)

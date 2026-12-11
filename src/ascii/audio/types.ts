@@ -80,10 +80,13 @@ export function originalWindow(o: Pick<OriginalSpec, 'from' | 'to'>, soundLength
   return { from: Math.min(from, len), to }
 }
 
-/** Looks and effects that can follow the sound. Never layout-affecting ones (cols, charset, font...): the effects only move pixels. */
+/**
+ * Looks and effects that can follow the sound. Charset, font and the rest of the layout never can. `cols` is the one
+ * exception: it changes the density of the characters but never the output's pixel size (see `reactiveCols`).
+ */
 export const REACTIVE_TARGETS = [
   'glow', 'brightness', 'contrast', 'saturation', 'vivid', 'minBrightness', 'edgeStrength',
-  'zoom', 'shake', 'flash', 'invertFlash', 'hue', 'rgbSplit', 'glowSpread',
+  'zoom', 'shake', 'flash', 'invertFlash', 'hue', 'rgbSplit', 'glowSpread', 'cols',
 ] as const
 export type ReactiveTarget = (typeof REACTIVE_TARGETS)[number]
 
@@ -91,7 +94,10 @@ export type ReactiveTarget = (typeof REACTIVE_TARGETS)[number]
 export const BANDS = ['bass', 'mid', 'treble', 'level', 'beat'] as const
 export type Band = (typeof BANDS)[number]
 
-/** `amount` percent (-100..100) of the target's full range is added at envelope value 1. */
+/**
+ * `amount` percent (-100..100) of the target's full range is added at envelope value 1. For `cols` it is a percentage
+ * change of the BASE column count instead (+100 = double, -50 = half).
+ */
 export interface ReactiveRule {
   id: string
   band: Band

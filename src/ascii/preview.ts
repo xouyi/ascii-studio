@@ -96,7 +96,7 @@ export class PreviewRenderer {
       this.dirty = true
       return false
     }
-    const o = buildOptions(s)
+    const o = buildOptions(s, source)
     const frame = this.pipeline.converter.convert(source, o.convert)
     const nat = layoutFor(frame, o.render, 1)
     const kCss = Math.min(boxW / nat.width, boxH / nat.height)
@@ -105,14 +105,17 @@ export class PreviewRenderer {
       const copy = { cols: frame.cols, rows: frame.rows, glyph: frame.glyph.slice(), rgb: frame.rgb.slice(), lum: frame.lum.slice() }
       const id = this.nextId++
       this.busy = true
-      this.meta = { id, kCss, k, cols: frame.cols, rows: frame.rows }
+      // The status text reports the base grid, so it does not flicker while the columns follow the sound.
+      const grid = o.render.baseGrid ?? frame
+      this.meta = { id, kCss, k, cols: grid.cols, rows: grid.rows }
       const job: PreviewJob = { id, frame: copy, options: o.render, scale: k }
       this.worker.postMessage(job, [copy.glyph.buffer, copy.rgb.buffer, copy.lum.buffer])
       return true
     }
     // Transparent backgrounds need the canvas renderer (the software one always paints a background).
     const layout = this.pipeline.renderer.render(frame, o.render, k)
-    this.onShown({ cssWidth: (layout.width * kCss) / k, cssHeight: (layout.height * kCss) / k, cols: frame.cols, rows: frame.rows })
+    const grid = o.render.baseGrid ?? frame
+    this.onShown({ cssWidth: (layout.width * kCss) / k, cssHeight: (layout.height * kCss) / k, cols: grid.cols, rows: grid.rows })
     return true
   }
 

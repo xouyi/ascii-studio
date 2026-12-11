@@ -52,10 +52,27 @@ export function rowsFor(cols: number, srcW: number, srcH: number, charAspect: nu
   return Math.max(1, Math.round(cols * (srcH / srcW) * charAspect))
 }
 
+/** Grids kept per source and frame while the column count changes (Audio FX): one entry per recent grid size. */
+const GRAB_GRIDS_MAX = 6
+
+/** Pixel reads of one source frame, by grid size; a different frame id empties it. Bounded to GRAB_GRIDS_MAX grids. */
+class GrabCache {
+  private map = new WeakMap<object, { id: number; grids: Map<string, Uint8ClampedArray> }>()
+  get(source: object, id: number, grid: string): Uint8ClampedArray | undefined {
+    const e = this.map.get(source)
+    return e && e.id === id ? e.grids.get(grid) : undefined
+  }
+  set(source: object, id: number, grid: string, data: Uint8ClampedArray) {
+    let e = this.map.get(source)
+    if (!e || e.id !== id) this.map.set(source, (e = { id, grids: new Map() }))
+    if (e.grids.size >= GRAB_GRIDS_MAX) e.grids.delete(e.grids.keys().next().value!)
+    e.grids.set(grid, data)
+  }
+}
 /** Downscaled source pixels per source, so an unchanged frame is read back from the canvas only once. */
-const grabCache = new WeakMap<object, { key: string; data: Uint8ClampedArray }>()
+const grabCache = new GrabCache()
 /** The same for the 2x finer grid that edge detection reads. */
-const fineCache = new WeakMap<object, { key: string; data: Uint8ClampedArray }>()
+const fineCache = new GrabCache()
 
 /** Edge threshold on the Sobel magnitude (grey levels per fine pixel) for a strength of 0..100. */
 export function edgeThreshold(strength: number): number {
@@ -114,15 +131,15 @@ export class Converter {
     // Reading pixels back from a canvas is the slow part of converting. When the source says which
     // frame it shows, the same frame at the same grid size is read only once (sliders, presets).
     const id = source.frameId
-    const key = id === undefined ? '' : `${id}|${cols}x${rows}`
+    const key = `${cols}x${rows}`
     if (o.edge) {
       // Edges need the finer grid anyway; the cells are made from it rather than reading the source twice.
       const fine = this.grabFine(source, cols, rows, id)
       return this.fromPixels(this.shrink(fine, cols, rows), o, fine)
     }
-    if (key) {
-      const hit = grabCache.get(source)
-      if (hit && hit.key === key) return this.fromPixels(hit.data, o)
+    if (id !== undefined) {
+      const hit = grabCache.get(source, id, key)
+      if (hit) return this.fromPixels(hit, o)
     }
     const ctx = this.ctx
     ctx.clearRect(0, 0, cols, rows)
@@ -130,7 +147,7 @@ export class Converter {
     ctx.imageSmoothingQuality = 'high'
     source.draw(ctx, cols, rows)
     const data = ctx.getImageData(0, 0, cols, rows).data
-    if (key) grabCache.set(source, { key, data })
+    if (id !== undefined) grabCache.set(source, id, key, data)
     return this.fromPixels(data, o)
   }
 
@@ -162,10 +179,10 @@ export class Converter {
 
   /** Pixels of the source on a grid twice as fine as the cells (cached like the cell grid). */
   private grabFine(source: Pick<FrameSource, 'draw'>, cols: number, rows: number, id: number | undefined): Uint8ClampedArray {
-    const key = id === undefined ? '' : `${id}|${cols}x${rows}`
-    if (key) {
-      const hit = fineCache.get(source)
-      if (hit && hit.key === key) return hit.data
+    const key = `${cols}x${rows}`
+    if (id !== undefined) {
+      const hit = fineCache.get(source, id, key)
+      if (hit) return hit
     }
     const c = (this.fineCanvas ??= document.createElement('canvas'))
     if (c.width !== cols * 2 || c.height !== rows * 2) {
@@ -178,7 +195,7 @@ export class Converter {
     ctx.imageSmoothingQuality = 'high'
     source.draw(ctx, c.width, c.height)
     const data = ctx.getImageData(0, 0, c.width, c.height).data
-    if (key) fineCache.set(source, { key, data })
+    if (id !== undefined) fineCache.set(source, id, key, data)
     return data
   }
 

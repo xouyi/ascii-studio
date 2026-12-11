@@ -177,7 +177,8 @@ export interface RunOptions {
   /**
    * The look at timeline time `t` (s): Audio FX modulate the settings over time. Must be a snapshot taken when the
    * export starts (see captureSettingsAt) and return a settings object with the same layout (cols, font, charset);
-   * when absent the settings passed to the export are used for every frame.
+   * only `fxCols` may differ per frame (the output size still comes from `cols`). When absent the settings passed to
+   * the export are used for every frame.
    */
   settingsAt?: (t: number) => Settings
   /** Video export only: bitrate tier (default High). */
@@ -639,7 +640,7 @@ async function encodeVideo(
   const { picked } = plan
   const size = plan
 
-  const o = buildOptions(s)
+  const o = buildOptions(s, source)
   // Video has no alpha channel, so the background colour is always painted.
   const baseOptions: FrameOptions = { convert: o.convert, render: { ...o.render, transparentBg: false } }
   const cores = navigator.hardwareConcurrency || 4
@@ -720,8 +721,9 @@ async function encodeVideo(
   }
   const window = pool.slots * 4
   const slotTime = (i: number) => videoSlotTime(i, source.duration)
-  // The look of output frame `i`: the Audio FX settings of its slot time. The layout (grid size, font, glyph ramp) always
-  // comes from the base settings: reactive targets never change it, and a settingsAt that tried would not be believed.
+  // The look of output frame `i`: the Audio FX settings of its slot time. The font and glyph ramp always come from the
+  // base settings; the column count may follow the sound (`fxCols`), but the canvas keeps the base grid's size
+  // (render option `baseGrid`), so every frame has the size the encoder was configured for.
   const settingsAt = opts.settingsAt
   const optionCache = new Map<number, FrameOptions>()
   let lastLook: Settings | null = null
@@ -735,9 +737,10 @@ async function encodeVideo(
     if (st === s) made = baseOptions
     else if (st === lastLook) made = lastOptions
     else {
-      const m = buildOptions(st)
+      // Whatever the settings say, the base column count is the one of `s`: only `fxCols` moves the grid.
+      const m = buildOptions(st.cols === s.cols ? st : { ...st, cols: s.cols }, source)
       made = {
-        convert: { ...m.convert, cols: o.convert.cols, charAspect: o.convert.charAspect, rampLength: o.convert.rampLength },
+        convert: { ...m.convert, charAspect: o.convert.charAspect, rampLength: o.convert.rampLength },
         render: { ...m.render, transparentBg: false, ramp: o.render.ramp, fontFamily: o.render.fontFamily, fontSize: o.render.fontSize, bold: o.render.bold },
       }
       lastLook = st
@@ -747,6 +750,14 @@ async function encodeVideo(
     optionCache.set(i, made)
     return made
   }
+  // Frame capture converts a source frame once and reuses it for the output frames it covers, with the options of the first
+  // of them. A column count that moves with the sound would be late on those repeats, so such an export reads every output
+  // frame by seeking instead (slower, exact, like looped videos and sequences).
+  let colsVary = false
+  if (settingsAt) {
+    for (let i = 0; i < total && !colsVary; i++) colsVary = settingsAt(slotTime(i)).fxCols !== undefined
+  }
+  if (colsVary) plan.notes.push('Columns follow the sound, so every frame is read one by one (slower).')
   // A still picture with a clock looks the same at every moment: its id lets the converter read the pixels once, not per frame.
   const stillId = source.kind === 'image' ? source.frameId : undefined
   const view = (from: Pick<FrameReader, 'draw'>) => ({ width: source.width, height: source.height, draw: from.draw.bind(from), frameId: stillId })
@@ -806,7 +817,7 @@ async function encodeVideo(
   let scan: FrameScan | null = null
   try {
     const lanes: Promise<void>[] = []
-    if (useScan && parallel && readers.length > 0 && source.scan) {
+    if (useScan && !colsVary && parallel && readers.length > 0 && source.scan) {
       // Fast path: play the clip through quickly and take every frame the browser shows. Decoding
       // in order is far cheaper than seeking; frames the browser skipped go to `todo` and are
       // fetched by the extra decoders meanwhile.

@@ -55,6 +55,10 @@ export const PALETTES: Palette[] = [
 /** Palette id of the user's own three colours (not in PALETTES). */
 export const CUSTOM_PALETTE_ID = 'custom'
 
+/** Range of the columns setting (the Columns slider and the validation of stored values). */
+export const COLS_MIN = 40
+export const COLS_MAX = 300
+
 export interface Settings {
   cols: number
   charset: CharsetId
@@ -107,6 +111,12 @@ export interface Settings {
    * shake moves the same way in the preview and in exports. Absent in stored settings, never validated or saved.
    */
   fxTime?: number
+  /**
+   * Effective column count of this frame when an Audio FX `cols` rule moves it away from `cols`. Not a setting: only
+   * `modulate` sets it, on the per-frame copy. `cols` stays the BASE count and still decides the output's pixel size;
+   * the grid is drawn with `fxCols` characters across that same canvas. Absent = `cols`. Never validated or saved.
+   */
+  fxCols?: number
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -147,7 +157,7 @@ export const DEFAULT_SETTINGS: Settings = {
 const STORAGE_KEY = 'ascii-studio:settings:v2'
 
 const NUMBER_RANGES: Partial<Record<keyof Settings, [number, number]>> = {
-  cols: [40, 300], minBrightness: [0, 80], vivid: [0, 100], glow: [0, 100],
+  cols: [COLS_MIN, COLS_MAX], minBrightness: [0, 80], vivid: [0, 100], glow: [0, 100],
   brightness: [-100, 100], contrast: [-100, 100], gamma: [0.3, 3], saturation: [0, 300], edgeStrength: [0, 100],
   zoom: [0, 25], shake: [0, 100], flash: [0, 100], invertFlash: [0, 100], hue: [0, 360], rgbSplit: [0, 100], glowSpread: [0, 100],
 }

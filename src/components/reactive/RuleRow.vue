@@ -68,7 +68,8 @@ const amount = computed({
     </div>
     <div class="flex items-center gap-3">
       <ElfSlider v-model="amount" :min="-100" :max="100" :step="1" :aria-label="`Amount: ${name}`" :aria-describedby="amountId" />
-      <output :id="amountId" class="w-9 shrink-0 text-right text-xs text-muted-foreground tabular-nums">{{ signed(rule.amount) }}</output>
+      <!-- Columns: a percentage change of the base column count, not of a range -->
+      <output :id="amountId" class="shrink-0 text-right text-xs text-muted-foreground tabular-nums" :class="rule.target === 'cols' ? 'w-12' : 'w-9'">{{ signed(rule.amount) }}{{ rule.target === 'cols' ? '%' : '' }}</output>
     </div>
   </div>
 </template>

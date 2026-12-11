@@ -42,13 +42,13 @@ export const MAX_REGION_NAME = 40
 /** Latest time (s) a region may reach (same bound as clip starts). */
 export const MAX_REGION_TIME = 36000
 
-/** Settings keys a look region can NOT change: the grid and the font come from the base look (video export has one grid). */
+/** Settings keys a look region can NOT change: the grid and the font come from the base look (only an Audio FX `cols` rule moves the grid, and it keeps the output size). */
 export const REGION_LOCKED_KEYS: readonly (keyof Settings)[] = [
   'cols', 'charset', 'customChars', 'fontId', 'fontSize', 'bold', 'transparentBg', 'edgeMode',
 ]
-/** Settings keys a look region may change (everything except the locked ones and fxTime). */
+/** Settings keys a look region may change (everything except the locked ones, fxTime and fxCols). */
 export const REGION_LOOK_KEYS: readonly (keyof Settings)[] = (Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]).filter(
-  (k) => k !== 'fxTime' && !REGION_LOCKED_KEYS.includes(k),
+  (k) => k !== 'fxTime' && k !== 'fxCols' && !REGION_LOCKED_KEYS.includes(k),
 )
 
 // ---------------------------------------------------------------- weight and blending
