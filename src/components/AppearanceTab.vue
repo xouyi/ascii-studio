@@ -6,6 +6,7 @@ import { REGION_LOCKED_KEYS } from '../ascii/regions'
 import { baseLook, editingLookRegion } from '../composables/useAudioTimeline'
 import { CHARSETS, CUSTOM_PALETTE_ID, DEFAULT_SETTINGS, FONTS, PALETTES, type ColorMode, type DitherMode, type EdgeMode, type Settings } from '../ascii/settings'
 import ColorField from './ColorField.vue'
+import HintButton from './HintButton.vue'
 import SelectField from './SelectField.vue'
 import SettingsSection from './SettingsSection.vue'
 import SliderField from './SliderField.vue'
@@ -75,19 +76,25 @@ function resetAll() {
 <template>
   <div class="grid">
     <SettingsSection v-if="!region" v-model:open="open.characters.value" title="Characters" :dirty="dirty('characters')" @reset="reset('characters')">
-      <SliderField v-model="s.cols" label="Columns" :min="40" :max="300" :step="2" :default-value="DEFAULT_SETTINGS.cols" />
-      <SelectField v-model="charset" label="Character set" :options="charsetOptions" />
+      <SliderField v-model="s.cols" hint="cols" label="Columns" :min="40" :max="300" :step="2" :default-value="DEFAULT_SETTINGS.cols" />
+      <SelectField v-model="charset" hint="charset" label="Character set" :options="charsetOptions" />
       <div v-if="s.charset === 'custom'" class="grid gap-2">
-        <ElfLabel :for="customId">Custom characters</ElfLabel>
+        <span class="flex items-center gap-1.5">
+          <ElfLabel :for="customId">Custom characters</ElfLabel>
+          <HintButton hint="customChars" label="Custom characters" />
+        </span>
         <ElfInput :id="customId" class="max-lg:h-10" v-model="s.customChars" placeholder=" .oO@" autocomplete="off" spellcheck="false" />
       </div>
-      <SelectField v-model="fontId" label="Font" :options="fontOptions" />
-      <SwitchField v-model="s.bold" label="Bold" />
+      <SelectField v-model="fontId" hint="fontId" label="Font" :options="fontOptions" />
+      <SwitchField v-model="s.bold" hint="bold" label="Bold" />
     </SettingsSection>
 
     <SettingsSection v-model:open="open.colour.value" title="Colour" :dirty="dirty('colour')" @reset="reset('colour')">
       <div class="grid gap-3">
-        <span id="color-mode-label" class="text-sm font-medium">Colour mode</span>
+        <span class="flex items-center gap-1.5">
+          <span id="color-mode-label" class="text-sm font-medium">Colour mode</span>
+          <HintButton hint="colorMode" label="Colour mode" />
+        </span>
         <ElfRadioGroup v-model="colorMode" orientation="horizontal" class="flex flex-wrap gap-x-5 gap-y-2" aria-labelledby="color-mode-label">
           <div v-for="(m, i) in modes" :key="m.value" class="flex items-center gap-2 max-lg:min-h-10">
             <ElfRadioGroupItem :id="modeIds[i]" :value="m.value" />
@@ -95,41 +102,41 @@ function resetAll() {
           </div>
         </ElfRadioGroup>
       </div>
-      <SliderField v-if="s.colorMode === 'color'" v-model="s.vivid" label="Vividness" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.vivid" />
-      <SliderField v-if="s.colorMode === 'color'" v-model="s.minBrightness" label="Minimum brightness" suffix="%" :min="0" :max="80" :default-value="DEFAULT_SETTINGS.minBrightness" />
-      <ColorField v-if="s.colorMode === 'mono'" v-model="s.monoColor" label="Text colour" />
-      <SelectField v-if="s.colorMode === 'tint'" v-model="paletteId" label="Palette" :options="paletteOptions" />
+      <SliderField v-if="s.colorMode === 'color'" v-model="s.vivid" hint="vivid" label="Vividness" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.vivid" />
+      <SliderField v-if="s.colorMode === 'color'" v-model="s.minBrightness" hint="minBrightness" label="Minimum brightness" suffix="%" :min="0" :max="80" :default-value="DEFAULT_SETTINGS.minBrightness" />
+      <ColorField v-if="s.colorMode === 'mono'" v-model="s.monoColor" hint="monoColor" label="Text colour" />
+      <SelectField v-if="s.colorMode === 'tint'" v-model="paletteId" hint="paletteId" label="Palette" :options="paletteOptions" />
       <template v-if="s.colorMode === 'tint' && s.paletteId === CUSTOM_PALETTE_ID">
-        <ColorField v-model="s.paletteDark" label="Dark" />
-        <ColorField v-model="s.paletteMid" label="Middle" />
-        <ColorField v-model="s.paletteLight" label="Light" />
+        <ColorField v-model="s.paletteDark" hint="paletteColors" label="Dark" />
+        <ColorField v-model="s.paletteMid" hint="paletteColors" label="Middle" />
+        <ColorField v-model="s.paletteLight" hint="paletteColors" label="Light" />
       </template>
-      <ColorField v-model="s.bgColor" label="Background" :disabled="layout.transparentBg" />
-      <SwitchField v-if="!region" v-model="s.transparentBg" label="Transparent background" />
-      <SwitchField v-model="s.invert" label="Invert" />
+      <ColorField v-model="s.bgColor" hint="bgColor" label="Background" :disabled="layout.transparentBg" />
+      <SwitchField v-if="!region" v-model="s.transparentBg" hint="transparentBg" label="Transparent background" />
+      <SwitchField v-model="s.invert" hint="invert" label="Invert" />
     </SettingsSection>
 
     <SettingsSection v-model:open="open.tone.value" title="Tone" :dirty="dirty('tone')" @reset="reset('tone')">
-      <SliderField v-model="s.brightness" label="Brightness" :min="-100" :max="100" :default-value="DEFAULT_SETTINGS.brightness" />
-      <SliderField v-model="s.contrast" label="Contrast" :min="-100" :max="100" :default-value="DEFAULT_SETTINGS.contrast" />
-      <SliderField v-model="s.gamma" label="Gamma" :min="0.3" :max="3" :step="0.05" :decimals="2" :default-value="DEFAULT_SETTINGS.gamma" />
-      <SliderField v-model="s.saturation" label="Saturation" suffix="%" :min="0" :max="300" :default-value="DEFAULT_SETTINGS.saturation" />
+      <SliderField v-model="s.brightness" hint="brightness" label="Brightness" :min="-100" :max="100" :default-value="DEFAULT_SETTINGS.brightness" />
+      <SliderField v-model="s.contrast" hint="contrast" label="Contrast" :min="-100" :max="100" :default-value="DEFAULT_SETTINGS.contrast" />
+      <SliderField v-model="s.gamma" hint="gamma" label="Gamma" :min="0.3" :max="3" :step="0.05" :decimals="2" :default-value="DEFAULT_SETTINGS.gamma" />
+      <SliderField v-model="s.saturation" hint="saturation" label="Saturation" suffix="%" :min="0" :max="300" :default-value="DEFAULT_SETTINGS.saturation" />
     </SettingsSection>
 
     <SettingsSection v-model:open="open.detail.value" title="Detail" :dirty="dirty('detail')" @reset="reset('detail')">
-      <SelectField v-if="!region" v-model="edgeMode" label="Outlines" :options="edgeOptions" />
-      <SliderField v-if="layout.edgeMode !== 'off'" v-model="s.edgeStrength" label="Edge strength" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.edgeStrength" />
-      <SelectField v-model="dither" label="Dithering" :options="ditherOptions" />
+      <SelectField v-if="!region" v-model="edgeMode" hint="edgeMode" label="Outlines" :options="edgeOptions" />
+      <SliderField v-if="layout.edgeMode !== 'off'" v-model="s.edgeStrength" hint="edgeStrength" label="Edge strength" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.edgeStrength" />
+      <SelectField v-model="dither" hint="dither" label="Dithering" :options="ditherOptions" />
     </SettingsSection>
 
     <SettingsSection v-model:open="open.glow.value" title="Glow" :dirty="dirty('glow')" @reset="reset('glow')">
-      <SliderField v-model="s.glow" label="Glow" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.glow" />
-      <SliderField v-model="s.glowSpread" label="Spread" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.glowSpread" />
+      <SliderField v-model="s.glow" hint="glow" label="Glow" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.glow" />
+      <SliderField v-model="s.glowSpread" hint="glowSpread" label="Spread" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.glowSpread" />
     </SettingsSection>
 
     <SettingsSection v-model:open="open.effects.value" title="Effects" :dirty="dirty('effects')" @reset="reset('effects')">
-      <SliderField v-model="s.hue" label="Hue shift" suffix="°" :min="0" :max="360" :default-value="DEFAULT_SETTINGS.hue" />
-      <SliderField v-model="s.rgbSplit" label="RGB split" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.rgbSplit" />
+      <SliderField v-model="s.hue" hint="hue" label="Hue shift" suffix="°" :min="0" :max="360" :default-value="DEFAULT_SETTINGS.hue" />
+      <SliderField v-model="s.rgbSplit" hint="rgbSplit" label="RGB split" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.rgbSplit" />
     </SettingsSection>
 
     <ElfButton variant="outline" size="sm" class="mt-3 max-lg:h-10" @click="resetAll">Reset all settings</ElfButton>

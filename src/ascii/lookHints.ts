@@ -1,0 +1,30 @@
+// One plain sentence per Look setting, shown in the "!" card next to its label (the clip is public/hints/<key>.mp4).
+// Keys are Settings keys, except paletteColors (the three custom palette colours share one clip).
+
+export const LOOK_HINTS: Record<string, string> = {
+  cols: 'How many characters wide the picture is. More columns show more detail in smaller letters.',
+  charset: 'The characters the picture is drawn with, from dark to light.',
+  customChars: 'Your own characters, ordered from the darkest spot to the brightest.',
+  fontId: 'The typeface used to draw the characters.',
+  bold: 'Draws every character in a heavier weight, so the picture looks denser.',
+  colorMode: 'Colour keeps the picture colours, Mono uses one colour, Palette maps brightness to a colour ramp.',
+  vivid: 'How strongly the original colours show through in Colour mode.',
+  minBrightness: 'Lifts dark characters up to at least this brightness so they stay readable.',
+  monoColor: 'The colour of all the text in Mono mode.',
+  paletteId: 'The colour ramp used in Palette mode, from dark spots to light spots.',
+  paletteColors: 'The three colours of your own palette: dark spots, middle tones and light spots.',
+  bgColor: 'The colour behind the characters.',
+  transparentBg: 'Leaves the background empty, so exports have no background colour.',
+  invert: 'Swaps light and dark: bright spots get the sparse characters.',
+  brightness: 'Makes the whole picture lighter or darker.',
+  contrast: 'Pushes light and dark parts apart, or squeezes them together.',
+  gamma: 'Changes the mid-tones without moving the darkest and brightest spots.',
+  saturation: 'How rich the colours are. 0 is grey, higher is more intense.',
+  edgeMode: 'Traces outlines in the picture, over the shading or on their own.',
+  edgeStrength: 'How strongly outlines are drawn.',
+  dither: 'Uses patterns of characters to fake smoother shades.',
+  glow: 'Adds a soft halo around bright characters.',
+  glowSpread: 'How far the glow reaches.',
+  hue: 'Rotates all colours around the colour wheel.',
+  rgbSplit: 'Pulls the red and blue channels apart for a glitchy edge.',
+}
