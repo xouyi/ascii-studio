@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import {
   ElfButton, ElfConfigProvider, ElfDropdownMenu, ElfDropdownMenuContent, ElfDropdownMenuItem, ElfDropdownMenuShortcut, ElfDropdownMenuTrigger, ElfSheet, ElfSheetContent, ElfSheetDescription, ElfSheetHeader, ElfSheetTitle, ElfSpinner, ElfToaster, ElfTooltip, ElfTooltipContent, ElfTooltipProvider, ElfTooltipTrigger, toast,
 } from '@xouyi/elfui'
 import { Camera, ChevronDown, FolderOpen, Keyboard, PanelLeft, Redo2, Undo2 } from '@lucide/vue'
 import { APP_NAME, APP_AUTHOR, ACCEPT } from './constants'
-import { loadSettings, saveSettings } from './ascii/settings'
+import { loadSettings, presetSettings, PRESETS, saveSettings } from './ascii/settings'
+import { createDemoPictures } from './ascii/demoPictures'
+import { HANDOFF_PARAM, takeHandoff } from './ascii/handoff'
 import { cleanLoop } from './ascii/loopSource'
 import { createDemoSource, loadSource, SourceError, StillClipSource, type FrameSource } from './ascii/source'
 import { applyEdit, canLoop, cleanCrop, cloneEdit, cropRect, defaultEdit, fitEdit, fitTrim, freeCropOf, freeRect, isStillImage, ratioCropAround, type CropRatio, type CropSpec, type EditSpec } from './ascii/edit'
@@ -27,7 +29,7 @@ import { sequenceHandlers, sequenceState } from './composables/useSequence'
 import { exportText } from './ascii/export'
 import { cleanStillLength, decodeAudioFile, isAudioFile, newId, stillLength, viewPcm, type Pcm, type TrimAnchors } from './ascii/audio'
 import {
-  addClipFromFile, anchorAudio, audioEndTime, audioSpec, baseLook, clearError, clearLoopRange, editingLookRegion, clipFiles, effectiveSettings, error as audioError, originalFull, originalPcm, playhead, resetAudio, revision, shiftAudio, stillState, timelineDuration,
+  addClipFromFile, addRegion, anchorAudio, audioEndTime, audioSpec, baseLook, clearError, clearLoopRange, editingLookRegion, clipFiles, effectiveSettings, error as audioError, originalFull, originalPcm, playhead, resetAudio, revision, setRegionLook, shiftAudio, stillState, timelineDuration, updateRegion,
   transport, transportHandlers, videoTrim,
 } from './composables/useAudioTimeline'
 import { isTyping, overlayOpen } from './composables/keys'
@@ -593,7 +595,8 @@ function setSource(next: FrameSource, saved?: EditSpec | null) {
 
 /** 'ok': the file is open. 'failed': it could not be read (the previous project stays). 'stale': another file was opened meanwhile. */
 type OpenResult = 'ok' | 'failed' | 'stale'
-async function openFile(file: File, project?: Project): Promise<OpenResult> {
+/** `temporary`: the file is a built-in demo picture, so it is never written to Recent. */
+async function openFile(file: File, project?: Project, temporary = false): Promise<OpenResult> {
   const token = ++loadToken
   loading.value = true
   loadingName.value = file.name
@@ -615,7 +618,7 @@ async function openFile(file: File, project?: Project): Promise<OpenResult> {
       resetHistory()
       audioRestoring = !!project.audio
       currentProjectId.value = project.id
-    } else if (next.kind !== 'demo') {
+    } else if (next.kind !== 'demo' && !temporary) {
       audioRestoring = true // saves wait until it is known whether this file already has a saved project with sound
       const kept = await trackFile(file, next.kind as ProjectKind, settings, cloneEdit(edit))
       if (token !== loadToken) return 'stale' // another source took over meanwhile: its audio state is not ours to set
@@ -637,12 +640,79 @@ async function openFile(file: File, project?: Project): Promise<OpenResult> {
   }
 }
 
-function openDemo() {
+type DemoName = 'night' | 'looks' | 'sequence'
+const DEMO_NAMES: readonly string[] = ['night', 'looks', 'sequence']
+
+/** The night scene (the procedural demo source). Never saved to Recent. */
+function openNight() {
   loadToken++
   loading.value = false
   void closeProject()
   setSource(createDemoSource())
   resetHistory()
+}
+
+/** The night scene with four Look regions on the timeline (built with the same functions the timeline's buttons use). */
+async function openLooks() {
+  openNight()
+  await nextTick() // the timeline store learns the scene's length from the source watcher
+  if (!(timelineDuration.value > 0)) return
+  const looks: { preset: string; start: number; end: number }[] = [
+    { preset: 'crtgreen', start: 0.4, end: 2 },
+    { preset: 'vaporwave', start: 2.4, end: 4 },
+    { preset: 'neoncity', start: 4.4, end: 6 },
+    { preset: 'paper', start: 6.4, end: 8 },
+  ]
+  for (const l of looks) {
+    const preset = PRESETS.find((p) => p.id === l.preset)
+    const id = preset ? addRegion('look', l.start) : null
+    if (!preset || !id) continue
+    setRegionLook(id, presetSettings(preset, settings), preset.label)
+    updateRegion('look', id, { start: l.start, end: l.end, fadeIn: 0.4, fadeOut: 0.4 })
+  }
+  resetHistory()
+}
+
+/** Five generated pictures through the normal sequence path: 1.8 s each, crossfades and fades, a different motion per picture. */
+async function openPictureSequence() {
+  const token = loadToken + 1 // openFile below takes this token; anything that opens something else meanwhile bumps it
+  loading.value = true
+  loadingName.value = 'Picture sequence'
+  let files: File[]
+  try {
+    files = await createDemoPictures()
+  } catch {
+    if (token === loadToken + 1) loading.value = false
+    toast.error('The demo could not be drawn.')
+    return
+  }
+  if (token !== loadToken + 1) return // another source was opened while the pictures were drawn
+  if ((await openFile(files[0]!, undefined, true)) !== 'ok') return
+  await addClips(files.slice(1))
+  if (!(base.value instanceof SequenceSource)) return
+  const motions: SeqMotion[] = ['zoom-in', 'pan-left', 'zoom-out', 'pan-right', 'zoom-in']
+  const kinds: TransitionKind[] = ['crossfade', 'fade', 'crossfade', 'crossfade']
+  const spec = edit.seq!
+  spec.clips.forEach((c, i) => {
+    c.length = cleanImageLength(i % 2 ? 1.6 : 2)
+    const m = motions[i] ?? 'none'
+    if (m === 'none') delete c.motion
+    else c.motion = m
+    if (i < spec.clips.length - 1) c.after = cleanTransition({ kind: kinds[i] ?? 'crossfade', duration: 0.5 })
+  })
+  commitSequence()
+  resetHistory()
+  const seq = base.value
+  if (seq instanceof SequenceSource) {
+    await seq.seek(0)
+    seq.play()
+  }
+}
+
+function openDemo(name: DemoName = 'night') {
+  if (name === 'looks') void openLooks()
+  else if (name === 'sequence') void openPictureSequence()
+  else openNight()
 }
 
 /** A source that is not a file (camera): shown as is, never saved to Recent. */
@@ -1596,17 +1666,28 @@ onMounted(() => {
   const idle = (window as { requestIdleCallback?: (cb: () => void) => void }).requestIdleCallback
   if (idle) idle(prefetchChunks)
   else setTimeout(prefetchChunks, 1500)
-  // ?demo=1 (the landing's "Try the demo") opens the demo scene, then the query is dropped.
+  // ?demo=1 | night | looks | sequence (the landing's "Try the demo") opens a demo, then the query is dropped.
+  // ?open=handoff takes the files the landing page left in IndexedDB and opens them as if they were picked.
   const params = new URLSearchParams(location.search)
-  if (params.get('demo') === '1') {
+  const demo = params.get('demo')
+  const handoff = params.get('open') === HANDOFF_PARAM
+  if (demo !== null || handoff) {
     params.delete('demo')
+    if (handoff) params.delete('open')
     const q = params.toString()
     try {
       history.replaceState(history.state, '', location.pathname + (q ? `?${q}` : '') + location.hash)
     } catch {
       /* ignore */
     }
-    openDemo()
+    if (demo !== null && (demo === '1' || DEMO_NAMES.includes(demo))) openDemo(demo === '1' ? 'night' : (demo as DemoName))
+    else if (handoff) {
+      void takeHandoff()
+        .then((files) => {
+          if (files.length > 0) onPickMany(files)
+        })
+        .catch(() => {})
+    }
   }
   window.addEventListener('keydown', onKey)
   window.addEventListener('copy', onCopy)

@@ -9,7 +9,7 @@ import { cameraStarting, cameraSupported, startCamera } from '../composables/use
 import type { FrameSource } from '../ascii/source'
 
 // `source` hands the app a ready-made source that does not come from a file (for example a camera).
-const emit = defineEmits<{ pick: [files: File[]]; demo: []; source: [source: FrameSource] }>()
+const emit = defineEmits<{ pick: [files: File[]]; demo: [name: 'night' | 'looks' | 'sequence']; source: [source: FrameSource] }>()
 const files = ref<File[]>([])
 
 watch(files, (list) => {
@@ -19,6 +19,12 @@ watch(files, (list) => {
   files.value = []
   emit('pick', list)
 })
+
+const DEMOS = [
+  { name: 'night', label: 'Night scene' },
+  { name: 'looks', label: 'Look changes' },
+  { name: 'sequence', label: 'Picture sequence' },
+] as const
 
 const canCamera = cameraSupported
 const starting = cameraStarting
@@ -48,16 +54,16 @@ function onReject(items: { file: File; message: string }[]) {
           PNG, JPG, WebP, AVIF, GIF, MP4, WebM, MOV
         </ElfFileUpload>
       </div>
-      <div class="grid gap-2" :class="canCamera ? 'grid-cols-2' : 'grid-cols-1'">
-        <ElfButton variant="outline" class="max-lg:h-10" @click="emit('demo')">
-          <Play class="size-4" aria-hidden="true" />
-          Try the demo
-        </ElfButton>
-        <ElfButton v-if="canCamera" variant="outline" class="max-lg:h-10" :disabled="starting" :loading="starting" @click="useCamera">
-          <Camera v-if="!starting" class="size-4" aria-hidden="true" />
-          {{ starting ? 'Starting camera…' : 'Use camera' }}
+      <div class="grid grid-cols-3 gap-2">
+        <ElfButton v-for="d in DEMOS" :key="d.name" variant="outline" class="max-lg:h-10" @click="emit('demo', d.name)">
+          <Play class="size-4 shrink-0" aria-hidden="true" />
+          <span class="truncate">{{ d.label }}</span>
         </ElfButton>
       </div>
+      <ElfButton v-if="canCamera" variant="outline" class="max-lg:h-10" :disabled="starting" :loading="starting" @click="useCamera">
+        <Camera v-if="!starting" class="size-4" aria-hidden="true" />
+        {{ starting ? 'Starting camera…' : 'Use camera' }}
+      </ElfButton>
     </div>
   </div>
 </template>
