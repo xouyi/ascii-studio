@@ -53,6 +53,7 @@ export const sequenceHandlers: {
   setTransition?: (index: number, kind: TransitionKind, duration: number) => void
   spreadToAudio?: () => void
   setAllLengths?: (seconds: number) => void
+  cutOnBeats?: (every: number, beats: number[]) => void
   setAllTransitions?: (kind: TransitionKind, duration: number) => void
   /** Resolves when the sound of the open source is decoded / built (exports wait for it). */
   soundReady?: () => Promise<void>
@@ -100,6 +101,10 @@ export const sequenceActions = {
   /** Every picture gets this length (one undo step). */
   setAllLengths(seconds: number): void {
     sequenceHandlers.setAllLengths?.(seconds)
+  },
+  /** Pictures change on the beat, `every` beats per picture (engine seconds in `beats`; one undo step). */
+  cutOnBeats(every: number, beats: number[]): void {
+    sequenceHandlers.cutOnBeats?.(every, beats)
   },
   /** Every boundary gets this transition (one undo step). */
   setAllTransitions(kind: TransitionKind, duration: number): void {

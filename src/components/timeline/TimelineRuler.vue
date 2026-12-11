@@ -6,7 +6,7 @@ import { formatTime, fromRuler, tickDecimals, tickSpacing, ticksInRange } from '
 // Time ticks for the visible part of the timeline, plus scrubbing: pointer down / drag seeks (once per frame),
 // arrow keys step (1/30 s, Shift 1 s). Emits nothing; it talks to the transport directly.
 // `duration` is the length of the whole source (the ruler shows all of it); `origin` / `kept` the trimmed part in it.
-const props = defineProps<{ pps: number; duration: number; width: number; visFrom: number; visTo: number; origin: number; kept: number }>()
+const props = defineProps<{ pps: number; duration: number; width: number; visFrom: number; visTo: number; origin: number; kept: number; beats: number[] }>()
 
 const lane = ref<HTMLElement | null>(null)
 const spacing = computed(() => tickSpacing(props.pps))
@@ -18,6 +18,14 @@ const ticks = computed(() => {
     major: t.major,
     label: t.major ? formatTime(t.t, decimals.value) : '',
   }))
+})
+
+// Beat ticks (engine seconds in `beats`, already limited to the visible kept range); none when too dense to read.
+const beatXs = computed(() => {
+  const b = props.beats
+  if (b.length === 0) return []
+  if (b.length > 1 && ((b[b.length - 1]! - b[0]!) / (b.length - 1)) * props.pps < 4) return []
+  return b.map((t) => (props.origin + t) * props.pps)
 })
 
 // aria-valuenow follows the playhead by writing the attribute directly (no re-render of the ticks).
@@ -106,6 +114,7 @@ onBeforeUnmount(() => {
     @lostpointercapture="end"
     @keydown="key"
   >
+    <div v-for="x in beatXs" :key="`b${x}`" class="pointer-events-none absolute bottom-0 h-[5px] w-px bg-track-fx" :style="{ left: `${x}px` }" aria-hidden="true" />
     <template v-for="t in ticks" :key="t.x">
       <div class="absolute bottom-0 w-px" :class="t.major ? 'h-2.5 bg-muted-foreground/60' : 'h-1.5 bg-border'" :style="{ left: `${t.x}px` }" />
       <span v-if="t.major" class="absolute top-1 translate-x-1 text-[10px] leading-3 tabular-nums text-muted-foreground" :style="{ left: `${t.x}px` }">{{ t.label }}</span>

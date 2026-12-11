@@ -466,6 +466,23 @@ function detectBeats(flux: Float32Array, rate: number): Float32Array {
   return beat
 }
 
+/**
+ * Onset times (s) of the beat pulses: frames where `beat` jumps up. detectBeats only ever raises the pulse at an onset
+ * (otherwise it decays), and an onset's amplitude is at least 0.6, so any rise above a small threshold is an onset.
+ * Index 0 counts against a previous value of 0. An onset right after a stronger one may not raise the pulse and is lost.
+ */
+export function beatTimes(env: Envelopes): number[] {
+  const out: number[] = []
+  const b = env.beat
+  let prev = 0
+  for (let i = 0; i < env.length && i < b.length; i++) {
+    const v = b[i]!
+    if (v - prev > 0.05) out.push(i / env.rate)
+    prev = v
+  }
+  return out
+}
+
 /** Envelopes of the whole of `pcm`: 20 ms-spaced (rate 60) frames of 43 ms (2048 samples at 48 kHz), 5 minutes of stereo in about a second. */
 export function analyse(pcm: Pcm, rate = ANALYSIS_RATE): Envelopes {
   const a = createAnalyser(pcm, rate)

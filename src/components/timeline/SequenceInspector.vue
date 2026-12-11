@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { ElfButton, ElfInput, ElfTooltip, ElfTooltipContent, ElfTooltipTrigger } from '@xouyi/elfui'
+import { computed, ref } from 'vue'
+import { ElfButton, ElfInput, ElfPopover, ElfPopoverContent, ElfPopoverTrigger, ElfTooltip, ElfTooltipContent, ElfTooltipTrigger } from '@xouyi/elfui'
 import { ChevronLeft, ChevronRight, Copy, RotateCcw, Scissors, Trash2 } from '@lucide/vue'
 import { MAX_IMAGE_LENGTH, MIN_IMAGE_LENGTH } from '../../ascii/sequenceTimeline'
 import { sequenceActions, sequenceState, type SeqClipView } from '../../composables/useSequence'
+import { beats } from '../../composables/useBeats'
 import { audioEndTime, transport } from '../../composables/useAudioTimeline'
 import TipButton from './TipButton.vue'
 import { formatTime } from './timelineMath'
@@ -32,6 +33,12 @@ const allSame = computed(() => pictures.value.every((c) => Math.abs(c.length - p
 const seqEnd = computed(() => sequenceState.clips.value.reduce((m, c) => Math.max(m, c.start + c.length), 0))
 /** Spread has something to do: audio exists and the pictures differ or the end is off. */
 const canSpread = computed(() => audioEndTime.value > 0 && pictures.value.length > 0 && (!allSame.value || Math.abs(seqEnd.value - audioEndTime.value) >= 0.002))
+const beatsOpen = ref(false)
+const canBeat = computed(() => beats.value.length >= 2)
+function cut(every: number) {
+  beatsOpen.value = false
+  sequenceActions.cutOnBeats(every, beats.value)
+}
 const latest = () => sequenceState.clips.value.find((c) => c.id === props.clip.id) ?? props.clip
 
 /** Applies a typed number; whatever was typed, the field then shows what is really used. */
@@ -93,6 +100,24 @@ function dup() {
         </ElfTooltipTrigger>
         <ElfTooltipContent>Same length for every picture, ending with the audio</ElfTooltipContent>
       </ElfTooltip>
+      <ElfPopover v-model:open="beatsOpen">
+        <ElfTooltip>
+          <ElfTooltipTrigger as-child>
+            <span class="inline-flex">
+              <ElfPopoverTrigger as-child>
+                <ElfButton variant="ghost" size="sm" class="h-7 shrink-0 px-2 text-xs" :disabled="!canBeat || locked">On beats</ElfButton>
+              </ElfPopoverTrigger>
+            </span>
+          </ElfTooltipTrigger>
+          <ElfTooltipContent>Cut the pictures on the beat</ElfTooltipContent>
+        </ElfTooltip>
+        <ElfPopoverContent class="w-auto p-2">
+          <div class="mb-1.5 text-xs text-muted-foreground">Beats per picture</div>
+          <div class="flex gap-1">
+            <ElfButton v-for="n in [1, 2, 4, 8]" :key="n" variant="subtle" size="sm" class="h-7 w-8 px-0 text-xs tabular-nums" @click="cut(n)">{{ n }}</ElfButton>
+          </div>
+        </ElfPopoverContent>
+      </ElfPopover>
     </template>
     <template v-else>
       <span class="shrink-0 text-muted-foreground">Trim</span>

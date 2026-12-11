@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElfButton, ElfPopover, ElfPopoverContent, ElfPopoverTrigger, ElfSlider, ElfTooltip, ElfTooltipContent, ElfTooltipTrigger } from '@xouyi/elfui'
-import { Activity, AudioLines, ChevronDown, ChevronUp, Film, Image, Music, Palette, Pause, Play, Plus, RotateCcw, Volume1, Volume2, VolumeX, ZoomIn, ZoomOut } from '@lucide/vue'
+import { Activity, AudioLines, Drum, ChevronDown, ChevronUp, Film, Image, Music, Palette, Pause, Play, Plus, RotateCcw, Volume1, Volume2, VolumeX, ZoomIn, ZoomOut } from '@lucide/vue'
 import { MIN_TRIM } from '../../ascii/edit'
 import { MAX_CLIPS, originalWindow } from '../../ascii/audio/types'
 import { pcmDuration } from '../../ascii/audio'
@@ -14,6 +14,7 @@ import {
 import { isTyping, overlayOpen, takesArrows } from '../../composables/keys'
 import { settingsTab } from '../../composables/useSettingsTab'
 import { sequenceActions, sequenceState } from '../../composables/useSequence'
+import { beats, beatsOn, toggleBeats, useBeatAnalysis } from '../../composables/useBeats'
 import { ACCEPT } from '../../constants'
 import BaseLookInspector from './BaseLookInspector.vue'
 import ClipInspector from './ClipInspector.vue'
@@ -117,6 +118,26 @@ watch(
   },
 )
 
+// Beat markers: the analysis is held while they are on and there is audio (useBeatAnalysis releases it on unmount).
+useBeatAnalysis()
+/** The beats inside the visible part of the kept range (engine seconds); cheap to scan, so it also feeds the snap targets. */
+const visBeats = computed<number[]>(() => {
+  const all = beats.value
+  if (all.length === 0 || pps.value <= 0) return []
+  const lo = Math.max(0, visFrom.value / pps.value - origin.value)
+  const hi = Math.min(kept.value, visTo.value / pps.value - origin.value)
+  let a = 0
+  let b = all.length
+  while (a < b) {
+    const m = (a + b) >> 1
+    if (all[m]! < lo) a = m + 1
+    else b = m
+  }
+  const out: number[] = []
+  for (let i = a; i < all.length && all[i]! <= hi; i++) out.push(all[i]!)
+  return out
+})
+
 const LANE = 40
 /** The Look and Audio FX lanes. */
 const REGION_LANE = 32
@@ -174,6 +195,7 @@ function onOtherDrag(active: boolean) {
 function stillTargets(): number[] {
   const out: number[] = []
   for (const c of clips.value) out.push(c.start, c.start + c.duration)
+  out.push(...visBeats.value)
   return out
 }
 /** Snap targets in engine seconds for the loop's end: the audio clip ends, the playhead and the source's own end. */
@@ -189,6 +211,7 @@ function engineTargets(skipClip: string | null, skipSound: boolean): number[] {
   const out = [0, kept.value, transport.time.value, -origin.value, srcTotal.value - origin.value]
   for (const c of clips.value) if (c.id !== skipClip) out.push(c.start, c.start + c.duration)
   if (!skipSound && originalPcm.value) out.push(soundWin.value.from, soundWin.value.to)
+  out.push(...visBeats.value)
   return out
 }
 /** Snap targets in source seconds for a trim handle: playhead, other clips' and the sound's edges, the source's ends. */
@@ -197,6 +220,7 @@ function trimTargets(): number[] {
   const out = [0, srcTotal.value, o + transport.time.value]
   for (const c of clips.value) out.push(o + c.start, o + c.start + c.duration)
   if (originalPcm.value) out.push(o + soundWin.value.from, o + soundWin.value.to)
+  for (const t of visBeats.value) out.push(o + t)
   return out
 }
 
@@ -235,6 +259,7 @@ function regionTargets(kind: RegionKind): number[] {
   const out = [transport.time.value, 0, kept.value]
   for (const c of clips.value) out.push(c.start, c.start + c.duration)
   for (const r of regionList(kind === 'look' ? 'fx' : 'look')) out.push(r.start, effectiveRegionEnd(r))
+  out.push(...visBeats.value)
   return out
 }
 
@@ -659,6 +684,7 @@ onBeforeUnmount(() => {
       <span v-if="!slim" class="ml-auto flex items-center gap-0.5">
         <span v-if="!collapsed" class="flex items-center gap-0.5 max-sm:hidden">
           <span class="mx-1 h-4 w-px bg-border" aria-hidden="true" />
+          <TipButton v-if="hasAudio" label="Beat markers" :pressed="beatsOn" @click="toggleBeats"><Drum class="size-4" /></TipButton>
           <TipButton label="Zoom out" :disabled="!view.canZoomOut.value" @click="view.zoomBy(1 / 1.5)"><ZoomOut class="size-4" /></TipButton>
           <TipButton label="Zoom in" :disabled="!view.canZoomIn.value" @click="view.zoomBy(1.5)"><ZoomIn class="size-4" /></TipButton>
           <ElfButton variant="subtle" size="sm" class="h-7 px-2 text-xs max-lg:h-9" aria-label="Fit to width" :disabled="view.isFit.value" @click="view.zoomFit()">Fit</ElfButton>
@@ -685,7 +711,7 @@ onBeforeUnmount(() => {
           <div class="sticky top-0 z-30 flex h-6 border-b border-border bg-card">
             <div data-th class="sticky left-0 z-30 w-9 shrink-0 border-r border-border bg-card sm:w-36" />
             <div class="relative h-full shrink-0 overflow-hidden" :style="{ width: `${contentW}px` }">
-              <TimelineRuler :pps="pps" :duration="Math.max(total, contentW / pps)" :width="contentW" :vis-from="visFrom" :vis-to="visTo" :origin="origin" :kept="kept" />
+              <TimelineRuler :pps="pps" :duration="Math.max(total, contentW / pps)" :width="contentW" :vis-from="visFrom" :vis-to="visTo" :origin="origin" :kept="kept" :beats="visBeats" />
               <div v-if="trimmed || looping" class="pointer-events-none absolute bottom-0 h-0.5 bg-primary/70" :style="{ left: `${keptLeft}px`, width: `${keptRight - keptLeft}px` }" aria-hidden="true" />
               <TimelinePlayhead :pps="pps" :duration="kept" :origin="origin" />
             </div>

@@ -1212,6 +1212,78 @@ function spreadToAudio() {
   for (const c of pics) c.length = len
   commitSequence()
 }
+/**
+ * Picture boundaries on beats. Walks the clips in order with a pointer into the beat list: a picture (not the last clip)
+ * ends `every` beats after where it began (the first one at beat index every - 1); a GIF / video keeps its length and the
+ * next picture counts from the first beat at or after its end. Pictures shorter than MIN_IMAGE_LENGTH skip further `every`
+ * beats. Boundary times come from layoutSequence (transitions overlap), solved per picture by fixed-point steps; a second
+ * and third sweep re-solve with the final lengths. The last clip, if a picture, ends with the audio when reachable.
+ */
+function cutOnBeats(every: number, beatList: number[]) {
+  if (!seqEditable() || !Number.isFinite(every) || every < 1) return
+  const step = Math.round(every)
+  const bt = beatList.filter((t) => Number.isFinite(t) && t >= 0).sort((a, b) => a - b)
+  const clips = edit.seq!.clips
+  const n = clips.length
+  if (bt.length < 2 || !clips.some((c) => c.kind === 'image')) return
+  const after = clips.map((c) => c.after)
+  const cur = clips.map((c) => clipLength(c, seqRuntime.get(c.id)?.source.duration ?? 0))
+  const lens = cur.slice()
+  const interval = cleanImageLength(((bt[bt.length - 1]! - bt[0]!) / (bt.length - 1)) * step)
+  const solve = (i: number, target: number) => {
+    for (let k = 0; k < 4; k++) {
+      const next = cleanImageLength(lens[i]! + (target - boundaryTime(layoutSequence(lens, after), i)))
+      if (next === lens[i]) break
+      lens[i] = next
+    }
+  }
+  const targets: (number | null)[] = clips.map(() => null)
+  let k = step - 1
+  let lastLen = interval
+  for (let i = 0; i < n - 1; i++) {
+    const L = layoutSequence(lens, after)
+    if (clips[i]!.kind !== 'image') {
+      const end = boundaryTime(L, i)
+      let f = bt.findIndex((t) => t >= end - 1e-6)
+      if (f < 0) f = bt.length
+      k = f + step
+      continue
+    }
+    const start = L.starts[i]!
+    while (k < bt.length && bt[k]! - start < MIN_IMAGE_LENGTH) k += step
+    if (k >= bt.length) {
+      lens[i] = lastLen // beats ran out: keep the last interval
+      continue
+    }
+    targets[i] = bt[k]!
+    solve(i, bt[k]!)
+    lastLen = lens[i]!
+    k += step
+  }
+  const last = n - 1
+  if (clips[last]!.kind === 'image') {
+    const end = audioEndTime.value
+    lens[last] = interval
+    if (end > 0) {
+      const keep = lens[last]!
+      for (let it = 0; it < 4; it++) {
+        const next = cleanImageLength(lens[last]! + (end - layoutSequence(lens, after).total))
+        if (next === lens[last]) break
+        lens[last] = next
+      }
+      if (Math.abs(end - layoutSequence(lens, after).total) > 0.01) lens[last] = keep
+    }
+  }
+  for (let sweep = 0; sweep < 2; sweep++) for (let i = 0; i < n - 1; i++) if (targets[i] !== null) solve(i, targets[i]!)
+  let changed = false
+  clips.forEach((c, i) => {
+    if (c.kind === 'image' && c.length !== lens[i] && clipLength(c, 0) !== lens[i]) {
+      c.length = lens[i]!
+      changed = true
+    }
+  })
+  if (changed) commitSequence()
+}
 function setAllLengths(seconds: number) {
   if (!seqEditable() || !Number.isFinite(seconds)) return
   const len = cleanImageLength(seconds)
@@ -1459,6 +1531,7 @@ onMounted(() => {
   sequenceHandlers.setTransition = setClipTransition
   sequenceHandlers.spreadToAudio = spreadToAudio
   sequenceHandlers.setAllLengths = setAllLengths
+  sequenceHandlers.cutOnBeats = cutOnBeats
   sequenceHandlers.setAllTransitions = setAllTransitions
   sequenceHandlers.soundReady = soundReady
   sequenceHandlers.fileOf = (id) => (id === null ? baseFile : (seqRuntime.get(id)?.file ?? null))
