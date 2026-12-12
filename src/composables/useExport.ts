@@ -106,7 +106,7 @@ export async function downloadPng(src: FrameSource, s: Settings, opts: { name?: 
   s = effectiveSettings(s, src.time) // what is on screen at the current time
   const blob = await run('png', () => exportPng(src, s, Number(scale.value), activePreset.value, watermark.value), 'Could not create the PNG.')
   if (!blob) return false
-  downloadBlob(blob, opts.name ?? `${baseName(src)}.png`)
+  downloadBlob(blob, opts.name ?? `${baseName()}.png`)
   if (!opts.quiet) toast.success('PNG downloaded.')
   return true
 }
@@ -115,7 +115,7 @@ export async function downloadText(src: FrameSource, s: Settings) {
   s = effectiveSettings(s, src.time) // what is on screen at the current time
   const text = await run('txt', async () => exportText(src, s), 'Could not create the text.')
   if (text !== undefined) {
-    downloadBlob(new Blob([text], { type: 'text/plain;charset=utf-8' }), `${baseName(src)}.txt`)
+    downloadBlob(new Blob([text], { type: 'text/plain;charset=utf-8' }), `${baseName()}.txt`)
     toast.success('Text file downloaded.')
   }
 }
@@ -124,7 +124,7 @@ export async function downloadHtml(src: FrameSource, s: Settings) {
   s = effectiveSettings(s, src.time) // what is on screen at the current time
   const html = await run('html', async () => exportHtml(src, s), 'Could not create the HTML.')
   if (html !== undefined) {
-    downloadBlob(new Blob([html], { type: 'text/html;charset=utf-8' }), `${baseName(src)}.html`)
+    downloadBlob(new Blob([html], { type: 'text/html;charset=utf-8' }), `${baseName()}.html`)
     toast.success('HTML file downloaded.')
   }
 }
@@ -133,7 +133,7 @@ export async function downloadSvg(src: FrameSource, s: Settings) {
   s = effectiveSettings(s, src.time) // what is on screen at the current time
   const svg = await run('svg', async () => exportSvg(src, s), 'Could not create the SVG.')
   if (svg !== undefined) {
-    downloadBlob(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${baseName(src)}.svg`)
+    downloadBlob(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${baseName()}.svg`)
     toast.success('SVG file downloaded.')
   }
 }
@@ -250,7 +250,7 @@ export async function saveVideoNow(src: FrameSource, s: Settings) {
     })
   }, 'Could not record the video.')
   if (res) {
-    downloadBlob(res.blob, `${baseName(src)}.${res.ext}`)
+    downloadBlob(res.blob, `${baseName()}.${res.ext}`)
     toast.success(`Video downloaded (${res.ext.toUpperCase()}${res.audio ? ', with sound' : ''}).`)
     if (wantAudio && !res.audio) toast.info('No sound was added: this browser could not encode the audio.')
     for (const n of res.notes) toast.info(n)
@@ -270,7 +270,7 @@ export async function saveGifNow(src: FrameSource, s: Settings) {
     })
   }, 'Could not create the GIF.')
   if (blob) {
-    downloadBlob(blob, `${baseName(src)}.gif`)
+    downloadBlob(blob, `${baseName()}.gif`)
     toast.success('GIF downloaded.')
   }
 }

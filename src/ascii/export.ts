@@ -27,9 +27,9 @@ export function downloadBlob(blob: Blob, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }
 
-export function baseName(source: FrameSource): string {
-  const base = source.name.replace(/\.[^.]+$/, '') || 'ascii'
-  return `${base.replace(/[^\w.-]+/g, '_')}-ascii`
+/** File name without extension for a saved export: "ascii-" and a random six-digit number. */
+export function baseName(): string {
+  return `ascii-${String(Math.floor(Math.random() * 1e6)).padStart(6, '0')}`
 }
 
 function canvasToBlob(canvas: HTMLCanvasElement, type: string): Promise<Blob> {
