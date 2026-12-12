@@ -8,7 +8,7 @@ import { videoLengthProblem } from '../ascii/frames'
 import type { Settings } from '../ascii/settings'
 import type { FrameSource } from '../ascii/source'
 import {
-  busy, cancelExport, copyAscii, copyHtml, includeAudio, copyPicture, downloadHtml, downloadPng, downloadSvg, downloadText, progress, saveGifNow, saveVideoNow, scale, SCALE_OPTIONS, videoQuality, watermark,
+  busy, cancelExport, copyAscii, copyHtml, includeAudio, copyPicture, downloadHtml, downloadPng, downloadSvg, downloadText, progress, remainingText, saveGifNow, saveVideoNow, scale, SCALE_OPTIONS, videoQuality, watermark,
 } from '../composables/useExport'
 import { activePreset, chooseFrame, frameCrop } from '../composables/useFrame'
 import { hasAudio, timelineDuration } from '../composables/useAudioTimeline'
@@ -170,7 +170,7 @@ const onGif = () => props.source && saveGifNow(props.source, props.settings)
     <div v-if="busy === 'video' || busy === 'gif'" class="grid gap-2" role="status">
       <ElfProgress :model-value="Math.round(progress * 100)" :label="busy === 'video' ? 'Video recording progress' : 'GIF progress'" />
       <div class="flex items-center justify-between gap-3">
-        <span class="text-xs text-muted-foreground tabular-nums">{{ Math.round(progress * 100) }}%</span>
+        <span class="text-xs text-muted-foreground tabular-nums">{{ Math.round(progress * 100) }}%<template v-if="remainingText"> · {{ remainingText }}</template></span>
         <ElfButton variant="outline" size="sm" @click="cancelExport">Cancel</ElfButton>
       </div>
     </div>

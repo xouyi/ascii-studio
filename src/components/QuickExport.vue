@@ -13,7 +13,7 @@ import { quickExportKind } from '../ascii/quickExportPlan'
 import type { Settings } from '../ascii/settings'
 import type { FrameSource } from '../ascii/source'
 import { hasAudio, timelineDuration } from '../composables/useAudioTimeline'
-import { busy, cancelExport, copyPicture, downloadPng, includeAudio, progress, saveGifNow, saveVideoNow } from '../composables/useExport'
+import { busy, cancelExport, copyPicture, downloadPng, includeAudio, progress, remainingText, saveGifNow, saveVideoNow } from '../composables/useExport'
 import { activePreset } from '../composables/useFrame'
 import { showSettingsTab } from '../composables/useSettingsTab'
 
@@ -46,6 +46,7 @@ function primary() {
     <div v-if="running" class="flex items-center gap-2" role="status">
       <ElfProgress :model-value="percent" :label="busy === 'video' ? 'Video export progress' : 'GIF export progress'" class="w-24" />
       <span class="w-9 text-right text-xs text-muted-foreground tabular-nums">{{ percent }}%</span>
+      <span v-if="remainingText" class="text-xs whitespace-nowrap text-muted-foreground tabular-nums max-sm:hidden">{{ remainingText }}</span>
       <ElfTooltip>
         <ElfTooltipTrigger as-child>
           <ElfButton variant="outline" size="icon" class="size-8 max-lg:size-10" aria-label="Cancel export" @click="cancelExport">

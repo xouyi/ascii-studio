@@ -1,4 +1,4 @@
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { toast } from '@xouyi/elfui'
 import { baseName, canExportAudio, copyImage, copyText, DEFAULT_VIDEO_QUALITY, downloadBlob, ExportAbort, exportGif, exportPng, exportText, isVideoQuality, recordVideo, type VideoQuality } from '../ascii/export'
 import { exportHtml, exportSvg } from '../ascii/exportMarkup'
@@ -34,6 +34,36 @@ export type ExportKind = 'png' | 'txt' | 'html' | 'svg' | 'copyhtml' | 'copy' | 
 export const scale = ref(loadScale())
 export const busy = ref<ExportKind | null>(null)
 export const progress = ref(0)
+/** Estimated seconds until the running video / GIF export is done; null while there is too little to go by. */
+export const remaining = ref<number | null>(null)
+/** "~12 s left" / "~1:20 left", or '' when there is no estimate. */
+export const remainingText = computed(() => {
+  const r = remaining.value
+  if (r === null) return ''
+  const s = Math.max(1, Math.round(r))
+  return s < 60 ? `~${s} s left` : `~${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} left`
+})
+// The estimate follows the pace since the clock started. Progress that jumps back (the export is redone another way)
+// restarts the clock, and the shown value changes at most twice a second so it does not flicker.
+let etaT0 = 0
+let etaP0 = 0
+let etaShown = 0
+function restartEta(p: number) {
+  etaT0 = performance.now()
+  etaP0 = p
+  etaShown = 0
+  remaining.value = null
+}
+watch(busy, () => restartEta(0))
+watch(progress, (p, prev) => {
+  if (!busy.value) return
+  if (p < prev) return restartEta(p)
+  const now = performance.now()
+  const done = p - etaP0
+  if (done < 0.03 || now - etaT0 < 1500 || now - etaShown < 500) return
+  etaShown = now
+  remaining.value = p >= 1 ? null : ((now - etaT0) / 1000) * ((1 - p) / done)
+})
 let abort: AbortController | null = null
 
 watch(scale, (v) => {
