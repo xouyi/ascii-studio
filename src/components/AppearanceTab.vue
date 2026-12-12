@@ -5,6 +5,7 @@ import { FINISH_PICKS, matchFinishPick } from '../ascii/finish'
 import { sectionDefaults, type SectionId } from '../ascii/lookSections'
 import { REGION_LOCKED_KEYS } from '../ascii/regions'
 import { baseLook, editingLookRegion } from '../composables/useAudioTimeline'
+import { QR_FREE_KEYS, qrActive, qrStartLook } from '../composables/useQr'
 import { CHARSETS, CUSTOM_PALETTE_ID, DEFAULT_SETTINGS, FONTS, PALETTES, type ColorMode, type DitherMode, type EdgeMode, type Settings } from '../ascii/settings'
 import ColorField from './ColorField.vue'
 import HintButton from './HintButton.vue'
@@ -73,18 +74,27 @@ const layout = computed(() => (region.value && baseLook.value ? baseLook.value :
 const locked = new Set<string>(REGION_LOCKED_KEYS)
 const free = (partial: Partial<Settings>): Partial<Settings> =>
   Object.fromEntries(Object.entries(partial).filter(([k]) => !region.value || !locked.has(k))) as Partial<Settings>
-const dirty = (id: SectionId) => Object.entries(sectionDefaults(id)).some(([k, v]) => !(region.value && locked.has(k)) && (s.value as unknown as Record<string, unknown>)[k] !== v)
+// While a QR code is open only its colours and the Finish overlays are shown (QR_FREE_KEYS); "reset" goes back to the look the code
+// started with, never to the app defaults (those would turn the code into a picture).
+const qr = qrActive
+const defaultsOf = (id: SectionId): Partial<Settings> => {
+  const d = sectionDefaults(id)
+  if (!qr.value || !qrStartLook.value) return d
+  const start = qrStartLook.value as unknown as Record<string, unknown>
+  return Object.fromEntries(Object.keys(d).filter((k) => (QR_FREE_KEYS as readonly string[]).includes(k)).map((k) => [k, start[k]])) as Partial<Settings>
+}
+const dirty = (id: SectionId) => Object.entries(defaultsOf(id)).some(([k, v]) => !(region.value && locked.has(k)) && (s.value as unknown as Record<string, unknown>)[k] !== v)
 function reset(id: SectionId) {
-  Object.assign(s.value, free(sectionDefaults(id)))
+  Object.assign(s.value, free(defaultsOf(id)))
 }
 function resetAll() {
-  Object.assign(s.value, free(DEFAULT_SETTINGS))
+  Object.assign(s.value, qr.value && qrStartLook.value ? qrStartLook.value : free(DEFAULT_SETTINGS))
 }
 </script>
 
 <template>
   <div class="grid">
-    <SettingsSection v-if="!region" v-model:open="open.characters.value" title="Characters" :dirty="dirty('characters')" @reset="reset('characters')">
+    <SettingsSection v-if="!region && !qr" v-model:open="open.characters.value" title="Characters" :dirty="dirty('characters')" @reset="reset('characters')">
       <SliderField v-model="s.cols" hint="cols" label="Columns" :min="40" :max="300" :step="2" :default-value="DEFAULT_SETTINGS.cols" />
       <SelectField v-model="charset" hint="charset" label="Character set" :options="charsetOptions" />
       <div v-if="s.charset === 'custom'" class="grid gap-2">
@@ -99,7 +109,7 @@ function resetAll() {
     </SettingsSection>
 
     <SettingsSection v-model:open="open.colour.value" title="Colour" :dirty="dirty('colour')" @reset="reset('colour')">
-      <div class="grid gap-3">
+      <div v-if="!qr" class="grid gap-3">
         <span class="flex items-center gap-1.5">
           <span id="color-mode-label" class="text-sm font-medium">Colour mode</span>
           <HintButton hint="colorMode" label="Colour mode" />
@@ -113,7 +123,7 @@ function resetAll() {
       </div>
       <SliderField v-if="s.colorMode === 'color'" v-model="s.vivid" hint="vivid" label="Vividness" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.vivid" />
       <SliderField v-if="s.colorMode === 'color'" v-model="s.minBrightness" hint="minBrightness" label="Minimum brightness" suffix="%" :min="0" :max="80" :default-value="DEFAULT_SETTINGS.minBrightness" />
-      <ColorField v-if="s.colorMode === 'mono'" v-model="s.monoColor" hint="monoColor" label="Text colour" />
+      <ColorField v-if="qr || s.colorMode === 'mono'" v-model="s.monoColor" hint="monoColor" :label="qr ? 'Code colour' : 'Text colour'" />
       <SelectField v-if="s.colorMode === 'tint'" v-model="paletteId" hint="paletteId" label="Palette" :options="paletteOptions" />
       <template v-if="s.colorMode === 'tint' && s.paletteId === CUSTOM_PALETTE_ID">
         <ColorField v-model="s.paletteDark" hint="paletteColors" label="Dark" />
@@ -121,29 +131,29 @@ function resetAll() {
         <ColorField v-model="s.paletteLight" hint="paletteColors" label="Light" />
       </template>
       <ColorField v-model="s.bgColor" hint="bgColor" label="Background" :disabled="layout.transparentBg" />
-      <SwitchField v-if="!region" v-model="s.transparentBg" hint="transparentBg" label="Transparent background" />
-      <SwitchField v-model="s.invert" hint="invert" label="Invert" />
+      <SwitchField v-if="!region && !qr" v-model="s.transparentBg" hint="transparentBg" label="Transparent background" />
+      <SwitchField v-if="!qr" v-model="s.invert" hint="invert" label="Invert" />
     </SettingsSection>
 
-    <SettingsSection v-model:open="open.tone.value" title="Tone" :dirty="dirty('tone')" @reset="reset('tone')">
+    <SettingsSection v-if="!qr" v-model:open="open.tone.value" title="Tone" :dirty="dirty('tone')" @reset="reset('tone')">
       <SliderField v-model="s.brightness" hint="brightness" label="Brightness" :min="-100" :max="100" :default-value="DEFAULT_SETTINGS.brightness" />
       <SliderField v-model="s.contrast" hint="contrast" label="Contrast" :min="-100" :max="100" :default-value="DEFAULT_SETTINGS.contrast" />
       <SliderField v-model="s.gamma" hint="gamma" label="Gamma" :min="0.3" :max="3" :step="0.05" :decimals="2" :default-value="DEFAULT_SETTINGS.gamma" />
       <SliderField v-model="s.saturation" hint="saturation" label="Saturation" suffix="%" :min="0" :max="300" :default-value="DEFAULT_SETTINGS.saturation" />
     </SettingsSection>
 
-    <SettingsSection v-model:open="open.detail.value" title="Detail" :dirty="dirty('detail')" @reset="reset('detail')">
+    <SettingsSection v-if="!qr" v-model:open="open.detail.value" title="Detail" :dirty="dirty('detail')" @reset="reset('detail')">
       <SelectField v-if="!region" v-model="edgeMode" hint="edgeMode" label="Outlines" :options="edgeOptions" />
       <SliderField v-if="layout.edgeMode !== 'off'" v-model="s.edgeStrength" hint="edgeStrength" label="Edge strength" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.edgeStrength" />
       <SelectField v-model="dither" hint="dither" label="Dithering" :options="ditherOptions" />
     </SettingsSection>
 
-    <SettingsSection v-model:open="open.glow.value" title="Glow" :dirty="dirty('glow')" @reset="reset('glow')">
+    <SettingsSection v-if="!qr" v-model:open="open.glow.value" title="Glow" :dirty="dirty('glow')" @reset="reset('glow')">
       <SliderField v-model="s.glow" hint="glow" label="Glow" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.glow" />
       <SliderField v-model="s.glowSpread" hint="glowSpread" label="Spread" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.glowSpread" />
     </SettingsSection>
 
-    <SettingsSection v-model:open="open.effects.value" title="Effects" :dirty="dirty('effects')" @reset="reset('effects')">
+    <SettingsSection v-if="!qr" v-model:open="open.effects.value" title="Effects" :dirty="dirty('effects')" @reset="reset('effects')">
       <SliderField v-model="s.hue" hint="hue" label="Hue shift" suffix="°" :min="0" :max="360" :default-value="DEFAULT_SETTINGS.hue" />
       <SliderField v-model="s.rgbSplit" hint="rgbSplit" label="RGB split" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.rgbSplit" />
     </SettingsSection>

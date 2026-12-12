@@ -3,7 +3,7 @@ import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, r
 import {
   ElfBadge, ElfButton, ElfConfigProvider, ElfDropdownMenu, ElfDropdownMenuContent, ElfDropdownMenuItem, ElfDropdownMenuShortcut, ElfDropdownMenuTrigger, ElfSheet, ElfSheetContent, ElfSheetDescription, ElfSheetHeader, ElfSheetTitle, ElfSpinner, ElfToaster, ElfTooltip, ElfTooltipContent, ElfTooltipProvider, ElfTooltipTrigger, toast,
 } from '@xouyi/elfui'
-import { Camera, ChevronDown, CircleCheck, FolderOpen, Keyboard, LoaderCircle, PanelLeft, Pencil, QrCode, Redo2, TriangleAlert, Undo2 } from '@lucide/vue'
+import { Camera, ChevronDown, CircleCheck, FolderOpen, Keyboard, LoaderCircle, PanelLeft, QrCode, Redo2, TriangleAlert, Undo2 } from '@lucide/vue'
 import { APP_NAME, APP_AUTHOR, ACCEPT } from './constants'
 import { loadSettings, presetSettings, PRESETS, saveSettings, type Settings } from './ascii/settings'
 import { AsciiPipeline } from './ascii/pipeline'
@@ -37,6 +37,8 @@ import {
 import { isTyping, overlayOpen } from './composables/keys'
 import { busy as exportBusy, cancelExport, copyAscii, downloadPng } from './composables/useExport'
 import { useProjectHistory } from './composables/useProjectHistory'
+import { QR_FREE_KEYS, qrActive, qrHandlers, qrForm, qrParams, qrScan, qrStartLook } from './composables/useQr'
+import { settingsTab } from './composables/useSettingsTab'
 
 const settings = reactive(loadSettings())
 baseLook.value = settings
@@ -97,7 +99,6 @@ let keepQr = false
 const qrDraft = shallowRef<QrParams | null>(null)
 /** The open still picture, offered to the dialog as the picture to use. */
 const qrCurrent = shallowRef<File | null>(null)
-const qrScan = ref<'checking' | 'ok' | 'bad'>('checking')
 
 function leaveQr(restoreLook: boolean) {
   if (!qr.value && !qrLookBefore) return
@@ -108,17 +109,20 @@ function leaveQr(restoreLook: boolean) {
 
 function openQrDialog() {
   const s = source.value
-  qrCurrent.value = baseFile && !qr.value && s && s.kind === 'image' && !s.isAnimated && !edit.seq ? baseFile : null
+  qrCurrent.value = baseFile && s && s.kind === 'image' && !s.isAnimated && !edit.seq ? baseFile : null
   qrOpen.value = true
 }
 
 async function onQrCreated(made: QrMade, params: QrParams) {
+  const updating = !!qr.value
+  // Updating a code (QR tab) keeps the colours and Finish the user chose; a new code starts from its own look.
+  const look: Settings = updating ? { ...made.look, ...Object.fromEntries(QR_FREE_KEYS.map((k) => [k, settings[k]])) } : made.look
   const hadLook = qrLookBefore
   qrLookBefore ??= { ...settings } // before openFile applies the code's look, so nothing saves that look meanwhile
   keepQr = true
   let res: OpenResult
   try {
-    res = await openFile(made.file, undefined, false, made.look)
+    res = await openFile(made.file, undefined, false, look)
   } finally {
     keepQr = false
   }
@@ -126,9 +130,20 @@ async function onQrCreated(made: QrMade, params: QrParams) {
     qrLookBefore = hadLook
     return
   }
+  qrStartLook.value = made.look
   qr.value = { file: made.file, params, mode: made.mode }
   qrDraft.value = params
+  if (!updating) settingsTab.value = 'qr'
 }
+qrHandlers.created = onQrCreated
+/** What the panels read: a code is open (they hide what would break it) and what it was made from. */
+watch(qr, (c) => {
+  qrActive.value = !!c
+  qrParams.value = c?.params ?? null
+  qrForm.value = c?.params ?? null
+  if (!c) qrStartLook.value = null
+}, { flush: 'sync' })
+const QR_BLOCKED = 'Not available for a QR code.'
 
 // The scan check: the look as it is now is drawn off screen and decoded, a moment after the last change.
 let qrTimer = 0
@@ -1034,6 +1049,10 @@ const seqEditable = () => !!edit.seq && exportBusy.value === null && base.value 
 
 /** Appends files to the open project (it becomes a sequence when it was a single file). */
 async function addClips(files: File[]) {
+  if (qr.value) {
+    toast.info(QR_BLOCKED)
+    return
+  }
   if (exportBusy.value !== null) {
     toast.info('Wait for the export to finish.')
     return
@@ -1648,6 +1667,10 @@ function openFiles(files: File[]): boolean {
 function onPickMany(files: File[]) {
   if (openFiles(files)) return
   const f = files[0]
+  if (f && qr.value && isAudioFile(f)) {
+    toast.info(QR_BLOCKED)
+    return
+  }
   if (f) void openFile(f)
 }
 
@@ -1677,6 +1700,10 @@ function onDragLeave(e: DragEvent) {
 }
 /** A dropped sound goes onto the timeline of the open picture or video; it never replaces the source. */
 async function addDroppedAudio(files: File[]) {
+  if (qr.value) {
+    toast.info(QR_BLOCKED)
+    return
+  }
   const src = source.value
   if (!src || !base.value) {
     toast.info('Open a picture or video first, then drop the sound on it.')
@@ -1911,10 +1938,6 @@ defineExpose({ openFile, openDemo })
                 <TriangleAlert v-else class="size-3" aria-hidden="true" />
                 {{ qrScan === 'ok' ? 'Scans' : qrScan === 'bad' ? 'May not scan' : 'Checking' }}
               </ElfBadge>
-              <ElfButton variant="outline" size="sm" class="max-lg:h-10 max-sm:w-10 max-sm:px-0" aria-label="Edit QR" :disabled="loading" @click="openQrDialog">
-                <Pencil class="size-4 sm:hidden" aria-hidden="true" />
-                <span class="max-sm:hidden">Edit QR</span>
-              </ElfButton>
             </template>
             <ElfDropdownMenu>
               <ElfTooltip>
@@ -1939,7 +1962,7 @@ defineExpose({ openFile, openDemo })
                   <Camera class="size-4" aria-hidden="true" />
                   Camera
                 </ElfDropdownMenuItem>
-                <ElfDropdownMenuItem :disabled="loading" @select="openQrDialog">
+                <ElfDropdownMenuItem v-if="!qr" :disabled="loading" @select="openQrDialog">
                   <QrCode class="size-4" aria-hidden="true" />
                   QR code
                 </ElfDropdownMenuItem>
@@ -1957,7 +1980,7 @@ defineExpose({ openFile, openDemo })
           <section class="relative flex min-h-0 min-w-0 shrink-0 flex-col lg:flex-1 gap-2 overflow-x-hidden p-3 [&>*]:min-w-0" aria-label="Preview">
             <template v-if="source && base">
               <PreviewStage ref="stage" :source="source" :base="base" :edit="edit" :settings="settings" @shown="onShown" @crop="onCrop" @recorded="onRecorded" />
-              <TimelineEditor />
+              <TimelineEditor v-if="!qr" />
             </template>
             <EmptyState v-else @pick="onPickMany" @demo="openDemo" @source="openSource" @qr="openQrDialog" />
             <div v-if="loading" class="absolute inset-3 z-10 flex flex-col items-center justify-center gap-3 rounded-xl bg-background/80 p-4 text-center">
@@ -1972,7 +1995,7 @@ defineExpose({ openFile, openDemo })
         </main>
 
         <ShortcutsDialog v-if="shortcutsMounted" v-model:open="shortcutsOpen" />
-        <QrDialog v-if="qrMounted" v-model:open="qrOpen" :initial="qr?.params ?? qrDraft" :current="qrCurrent" :font-id="settings.fontId" @created="onQrCreated" />
+        <QrDialog v-if="qrMounted" v-model:open="qrOpen" :initial="qrDraft" :current="qrCurrent" :font-id="settings.fontId" @created="onQrCreated" />
         <ElfSheet v-if="!wide" v-model:open="sheetOpen">
           <ElfSheetContent id="recent-sidebar" side="left" class="gap-2">
             <ElfSheetHeader>

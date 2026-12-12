@@ -32,6 +32,7 @@ import type { Settings } from '../ascii/settings'
 import type { FrameSource } from '../ascii/source'
 import { isTyping, overlayOpen, takesArrows, takesLetters, takesSpace } from '../composables/keys'
 import { busy, downloadPng } from '../composables/useExport'
+import { qrActive } from '../composables/useQr'
 import { AudioPlayer } from '../ascii/audio/player'
 import {
   audioSpec, clipPcm, loopRange, originalPcm, previewSettings, playhead, previewMuted, previewVolume, shapedEnvelopes, timelineDuration, transport, transportHandlers,
@@ -70,6 +71,8 @@ const exporting = computed(() => busy.value === 'video' || busy.value === 'gif')
 const locked = computed(() => busy.value !== null || recording.value)
 /** Crop mode: the ratio bar is open and dragging the preview moves the crop. */
 const cropMode = ref(false)
+// A crop would cut the code: the toggle is gone while a QR code is open.
+watch(qrActive, (v) => { if (v) cropMode.value = false })
 const cropped = computed(() => cropRect(props.base.width, props.base.height, props.edit.crop))
 const slackX = computed(() => props.base.width - cropped.value.w)
 const slackY = computed(() => props.base.height - cropped.value.h)
@@ -756,7 +759,7 @@ function fmt(t: number): string {
     <div v-if="!fullscreen" class="flex min-w-0 items-center gap-2">
       <span class="min-w-0 flex-1 truncate text-xs text-muted-foreground tabular-nums">{{ info }}</span>
       <!-- The tooltip trigger writes its own data-state on the toggle, so the pressed look comes from the refs, not data-[state=on]. -->
-      <ElfTooltip>
+      <ElfTooltip v-if="!qrActive">
         <ElfTooltipTrigger as-child>
           <ElfToggle v-model="cropMode" class="size-8 px-0 max-lg:size-10" :class="cropMode ? 'bg-primary/15 text-primary ring-1 ring-primary/50 hover:bg-primary/20 hover:text-primary' : ''" aria-label="Crop">
             <Crop class="size-4" aria-hidden="true" />

@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 
-export type SettingsTab = 'presets' | 'look' | 'audiofx' | 'export'
+export type SettingsTab = 'presets' | 'look' | 'audiofx' | 'export' | 'qr'
 
 /** The tab the settings panel shows. Shared so other parts of the app (the header's "More options") can switch it. */
 export const settingsTab = ref<SettingsTab>('presets')

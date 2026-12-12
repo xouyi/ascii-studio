@@ -4,6 +4,7 @@ import { ElfButton, ElfTabs, ElfTabsContent, ElfTabsList, ElfTabsTrigger } from 
 import type { Settings } from '../ascii/settings'
 import type { FrameSource } from '../ascii/source'
 import { activeFxRegion, baseLook, clearRegionSelection, editingFxRegion, editingLookRegion, effectiveRegionEnd, hasAudio, timelineDuration } from '../composables/useAudioTimeline'
+import { qrActive } from '../composables/useQr'
 import { settingsTab, type SettingsTab } from '../composables/useSettingsTab'
 import { formatTime } from './timeline/timelineMath'
 import AppearanceTab from './AppearanceTab.vue'
@@ -13,16 +14,24 @@ import RegionTiming from './RegionTiming.vue'
 // Tabs that are not open at start are their own chunks (App.vue fetches them at idle time).
 const ExportTab = defineAsyncComponent(() => import('./ExportTab.vue'))
 const ReactiveTab = defineAsyncComponent(() => import('./ReactiveTab.vue'))
+const QrTab = defineAsyncComponent(() => import('./QrTab.vue'))
 
 const settings = defineModel<Settings>({ required: true })
 defineProps<{ source: FrameSource | null }>()
 
+
 /** Audio FX can only do something when the project has a timeline or sound (a still with sound has one too). */
 const bar = ref<HTMLElement | null>(null)
-const audioFx = computed(() => timelineDuration.value > 0 || hasAudio.value)
+const audioFx = computed(() => !qrActive.value && (timelineDuration.value > 0 || hasAudio.value))
 /** The shown tab: Audio FX falls back to Look while it is unavailable, without touching the stored choice. */
 const active = computed({
-  get: (): SettingsTab => (settingsTab.value === 'audiofx' && !audioFx.value ? 'look' : settingsTab.value),
+  get: (): SettingsTab => {
+    const t = settingsTab.value
+    // A QR code has its own tabs (QR, Look, Export); the others are not there while one is open.
+    if (qrActive.value) return t === 'look' || t === 'export' ? t : 'qr'
+    if (t === 'qr') return 'presets'
+    return t === 'audiofx' && !audioFx.value ? 'look' : t
+  },
   set: (v: string) => {
     settingsTab.value = v as SettingsTab
     // A new tab starts at its top, not at the scroll position of the one before.
@@ -40,7 +49,7 @@ const banner = computed(() => {
     const r = activeFxRegion.value
     return r ? { look: false, done: editingFxRegion.value !== null, text: r.name ? `${r.name} · ${range(r)}` : `Audio FX region · ${range(r)}` } : null
   }
-  if (active.value !== 'presets' && active.value !== 'look') return null
+  if (qrActive.value || (active.value !== 'presets' && active.value !== 'look')) return null
   const r = editingLookRegion.value
   if (r) return { look: true, done: true, text: r.name ? `${r.name} · ${range(r)}` : `Look region · ${range(r)}` }
   return timelineDuration.value > 0 ? { look: true, done: false, text: 'Base look · whole video' } : null
@@ -53,7 +62,8 @@ const banner = computed(() => {
          pulled up by that padding (-top-3) to sit flush with the edge and hide what scrolls under it. -->
     <div ref="bar" class="sticky -top-3 z-20 -mx-3 -mt-3 bg-background px-3 pt-3 pb-2">
       <ElfTabsList aria-label="Setting groups" class="w-full max-lg:h-11">
-        <ElfTabsTrigger value="presets" class="flex-1">Presets</ElfTabsTrigger>
+        <ElfTabsTrigger v-if="qrActive" value="qr" class="flex-1">QR</ElfTabsTrigger>
+        <ElfTabsTrigger v-else value="presets" class="flex-1">Presets</ElfTabsTrigger>
         <ElfTabsTrigger value="look" class="flex-1">Look</ElfTabsTrigger>
         <ElfTabsTrigger v-if="audioFx" value="audiofx" class="flex-1">Audio FX</ElfTabsTrigger>
         <ElfTabsTrigger value="export" class="flex-1">Export</ElfTabsTrigger>
@@ -69,7 +79,8 @@ const banner = computed(() => {
         <ElfButton v-if="banner.done" variant="ghost" size="sm" class="h-6 px-2 text-xs max-lg:h-9" @click="clearRegionSelection">Done</ElfButton>
       </div>
     </div>
-    <ElfTabsContent value="presets" class="pt-3"><PresetsTab v-model="settings" :source="source" /></ElfTabsContent>
+    <ElfTabsContent v-if="qrActive" value="qr" class="pt-3"><QrTab :font-id="settings.fontId" /></ElfTabsContent>
+    <ElfTabsContent v-else value="presets" class="pt-3"><PresetsTab v-model="settings" :source="source" /></ElfTabsContent>
     <ElfTabsContent value="look" class="pt-2">
       <RegionTiming v-if="editingLookRegion" kind="look" :region="editingLookRegion" class="mt-1" />
       <AppearanceTab v-model="settings" />

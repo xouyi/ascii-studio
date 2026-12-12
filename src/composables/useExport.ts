@@ -7,6 +7,7 @@ import type { FrameSource } from '../ascii/source'
 import { whenSoundReady } from './useSequence'
 import { captureSettingsAt, currentMix, effectiveSettings, ensureAnalysis, hasAudio, timeVarying } from './useAudioTimeline'
 import { activePreset } from './useFrame'
+import { qrActive } from './useQr'
 
 // Export state shared by the Export tab and the keyboard shortcuts, so both respect "one export at a time".
 
@@ -104,7 +105,7 @@ export async function run<T>(kind: ExportKind, job: () => Promise<T>, errorText:
 /** `opts.name` replaces the file name and `opts.quiet` skips the success toast (the caller reports). Resolves true when the file was handed to the browser. */
 export async function downloadPng(src: FrameSource, s: Settings, opts: { name?: string; quiet?: boolean } = {}): Promise<boolean> {
   s = effectiveSettings(s, src.time) // what is on screen at the current time
-  const blob = await run('png', () => exportPng(src, s, Number(scale.value), activePreset.value, watermark.value), 'Could not create the PNG.')
+  const blob = await run('png', () => exportPng(src, s, Number(scale.value), activePreset.value, markOn()), 'Could not create the PNG.')
   if (!blob) return false
   downloadBlob(blob, opts.name ?? `${baseName()}.png`)
   if (!opts.quiet) toast.success('PNG downloaded.')
@@ -157,7 +158,7 @@ export async function copyAscii(src: FrameSource, s: Settings) {
 export async function copyPicture(src: FrameSource, s: Settings) {
   s = effectiveSettings(s, src.time) // what is on screen at the current time
   await run('image', async () => {
-    await copyImage(exportPng(src, s, Number(scale.value), activePreset.value, watermark.value))
+    await copyImage(exportPng(src, s, Number(scale.value), activePreset.value, markOn()))
     toast.success('Image copied to the clipboard.')
   }, 'Could not copy the image.')
 }
@@ -182,6 +183,8 @@ watch(includeAudio, (v) => {
 const WATERMARK_KEY = 'ascii-studio:export-watermark'
 /** Whether PNG, copied image, GIF and MP4 exports carry the "made with" credit in the corner. On by default; remembered between visits. */
 export const watermark = ref(loadWatermark())
+/** What exports use: the credit sits in the quiet zone of a QR code, which scanners need empty, so a code never carries it. */
+const markOn = () => watermark.value && !qrActive.value
 function loadWatermark(): boolean {
   try {
     return localStorage.getItem(WATERMARK_KEY) !== '0'
@@ -246,7 +249,7 @@ export async function saveVideoNow(src: FrameSource, s: Settings) {
       settingsAt,
       quality: videoQuality.value,
       frame,
-      watermark: watermark.value,
+      watermark: markOn(),
     })
   }, 'Could not record the video.')
   if (res) {
@@ -266,7 +269,7 @@ export async function saveGifNow(src: FrameSource, s: Settings) {
       signal: signal(),
       settingsAt,
       frame,
-      watermark: watermark.value,
+      watermark: markOn(),
     })
   }, 'Could not create the GIF.')
   if (blob) {

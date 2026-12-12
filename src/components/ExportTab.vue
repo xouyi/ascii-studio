@@ -12,6 +12,7 @@ import {
 } from '../composables/useExport'
 import { activePreset, chooseFrame, frameCrop } from '../composables/useFrame'
 import { hasAudio, timelineDuration } from '../composables/useAudioTimeline'
+import { qrActive } from '../composables/useQr'
 import { ChevronDown, Info } from '@lucide/vue'
 import SelectField from './SelectField.vue'
 import SizeSelect from './SizeSelect.vue'
@@ -110,12 +111,12 @@ const onGif = () => props.source && saveGifNow(props.source, props.settings)
           <ElfTooltipContent>The preview is drawn at reduced quality. Saved files are full quality.</ElfTooltipContent>
         </ElfTooltip>
       </div>
-      <div class="grid min-w-0 gap-2">
+      <div v-if="!qrActive" class="grid min-w-0 gap-2">
         <SizeSelect label="Size" :value="frameCrop.ratio" :disabled="!!busy" @change="chooseFrame" />
       </div>
       <SelectField v-if="!activePreset" v-model="scale" label="Scale" :options="SCALE_OPTIONS" />
       <p v-if="size" class="text-xs text-muted-foreground tabular-nums">{{ size.width }} x {{ size.height }} px</p>
-      <SwitchField v-model="watermark" label="Watermark" />
+      <SwitchField v-if="!qrActive" v-model="watermark" label="Watermark" />
       <p v-if="lengthWarning" class="text-xs text-warning-text">{{ lengthWarning }}</p>
     </section>
 

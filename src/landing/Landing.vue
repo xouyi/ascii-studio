@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElfButton, ElfConfigProvider, ElfTooltipProvider } from '@xouyi/elfui'
-import { ArrowRight, AudioLines, Bookmark, Camera, Clapperboard, Download, Images, Layers, Lock, Palette, Play, Upload } from '@lucide/vue'
+import { ArrowRight, AudioLines, Camera, Clapperboard, Download, Images, Layers, Lock, Palette, Play, QrCode, Upload } from '@lucide/vue'
 import AsciiField from './AsciiField.vue'
 import DecodeText from './DecodeText.vue'
 import { useReveal } from './useReveal'
@@ -162,7 +162,7 @@ const features = [
   { icon: AudioLines, title: 'Sound and Audio FX', text: 'The look reacts to bass, mids, treble and beat, even the column density. 24 presets.' },
   { icon: Layers, title: 'Looks over time', text: 'Look regions on the timeline change the look as the video plays.' },
   { icon: Camera, title: 'Live camera', text: 'Point your webcam at the room and see it in ASCII.' },
-  { icon: Bookmark, title: 'Your own presets', text: 'Save a look, share it as a link, and import or export presets as a file.' },
+  { icon: QrCode, title: 'QR codes', text: 'Turn a link or text, with an optional picture, into a scannable QR code drawn with block characters, in its own mode.' },
   { icon: Download, title: 'Export and sizes', text: 'PNG, GIF, MP4, TXT, HTML and SVG, in ready-made sizes for Spotify, Discord, YouTube, Instagram, TikTok, X and Twitch.' },
   { icon: Lock, title: 'Private', text: 'Everything runs in your browser. Your files are never uploaded.' },
 ]
