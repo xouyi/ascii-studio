@@ -2,10 +2,9 @@
 import { computed, ref, useId } from 'vue'
 import { ElfButton, ElfLabel, ElfTextarea, toast } from '@xouyi/elfui'
 import { ImagePlus, X } from '@lucide/vue'
-import SelectField from './SelectField.vue'
-import { createQr, qrBytes, qrMaxBytes, type QrMade, type QrParams, type QrStyle } from '../ascii/qr'
+import { createQr, qrBytes, qrMaxBytes, type QrMade, type QrParams } from '../ascii/qr'
 
-// The fields that make a code: text or link, an optional picture and the style. Shared by the create dialog and the QR tab,
+// The fields that make a code: text or link, an optional picture. Codes are always drawn with block characters (ASCII glyphs did not scan reliably). Shared by the create dialog and the QR tab,
 // which put their own buttons in the `actions` slot (it sits inside the form, so a submit button submits it).
 const draft = defineModel<QrParams>({ required: true })
 const props = defineProps<{
@@ -15,16 +14,11 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ created: [made: QrMade, params: QrParams] }>()
 
-const STYLES = [
-  { value: 'blocks', label: 'Blocks' },
-  { value: 'ascii', label: 'ASCII' },
-]
 const busy = ref(false)
 const textId = useId()
 const fileInput = ref<HTMLInputElement>()
 
 const text = computed({ get: () => draft.value.text, set: (v: string) => (draft.value = { ...draft.value, text: v }) })
-const style = computed({ get: () => draft.value.style, set: (v: string) => (draft.value = { ...draft.value, style: v as QrStyle }) })
 const picture = computed({ get: () => draft.value.picture, set: (v: QrParams['picture']) => (draft.value = { ...draft.value, picture: v }) })
 
 const bytes = computed(() => qrBytes(text.value))
@@ -43,7 +37,7 @@ async function create() {
   if (!canCreate.value) return
   busy.value = true
   try {
-    const params: QrParams = { text: text.value, style: style.value, picture: picture.value }
+    const params: QrParams = { text: text.value, style: 'blocks', picture: picture.value }
     const made = await createQr({ text: params.text, style: params.style, picture: params.picture?.blob ?? null, fontId: props.fontId })
     emit('created', made, params)
   } catch (e) {
@@ -82,7 +76,6 @@ async function create() {
       </div>
       <input ref="fileInput" type="file" accept="image/*" class="hidden" aria-label="Choose picture" @change="onFile" />
     </div>
-    <SelectField v-model="style" label="Style" :options="STYLES" />
     <slot name="actions" :can-create="canCreate" :busy="busy" />
   </form>
 </template>
