@@ -104,6 +104,9 @@ function decoderDisabled(): boolean {
 
 // ---------------------------------------------------------------- still image
 
+/** The generated QR pictures (see qr.ts): every character cell is a block of identical pixels, so they are read with no smoothing. */
+export const GRID_PICTURE = /^qr-\d{6}\.png$/
+
 class ImageSource implements FrameSource {
   readonly kind = 'image' as const
   readonly isAnimated = false
@@ -113,7 +116,7 @@ class ImageSource implements FrameSource {
   readonly frameId = 0
   readonly width: number
   readonly height: number
-  constructor(readonly name: string, private bitmap: ImageBitmap) {
+  constructor(readonly name: string, private bitmap: ImageBitmap, private readonly grid = false) {
     this.width = bitmap.width
     this.height = bitmap.height
   }
@@ -122,6 +125,14 @@ class ImageSource implements FrameSource {
   async seek() {}
   async playOnce() {}
   draw(ctx: CanvasRenderingContext2D, dw: number, dh: number) {
+    // A grid picture drawn to its cell grid (a whole number of pixels per cell): one pixel per cell, so edges stay exact.
+    if (this.grid && this.bitmap.width % dw === 0 && this.bitmap.height % dh === 0) {
+      const was = ctx.imageSmoothingEnabled
+      ctx.imageSmoothingEnabled = false
+      ctx.drawImage(this.bitmap, 0, 0, dw, dh)
+      ctx.imageSmoothingEnabled = was
+      return
+    }
     ctx.drawImage(this.bitmap, 0, 0, dw, dh)
   }
   subscribe() {
@@ -901,13 +912,14 @@ async function loadStill(file: File): Promise<FrameSource> {
   } catch {
     throw new SourceError('The image could not be decoded; the file is damaged or the format is not supported.')
   }
+  const grid = GRID_PICTURE.test(file.name)
   const [w, h] = fit(bitmap.width, bitmap.height, MAX_STILL_SIDE)
-  if (w !== bitmap.width) {
+  if (w !== bitmap.width && !grid) {
     const small = await createImageBitmap(bitmap, { resizeWidth: w, resizeHeight: h, resizeQuality: 'high' })
     bitmap.close()
     bitmap = small
   }
-  return new ImageSource(file.name, bitmap)
+  return new ImageSource(file.name, bitmap, grid)
 }
 
 async function loadAnimatedImage(file: File, type: string): Promise<FrameSource> {

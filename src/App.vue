@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import {
-  ElfButton, ElfConfigProvider, ElfDropdownMenu, ElfDropdownMenuContent, ElfDropdownMenuItem, ElfDropdownMenuShortcut, ElfDropdownMenuTrigger, ElfSheet, ElfSheetContent, ElfSheetDescription, ElfSheetHeader, ElfSheetTitle, ElfSpinner, ElfToaster, ElfTooltip, ElfTooltipContent, ElfTooltipProvider, ElfTooltipTrigger, toast,
+  ElfBadge, ElfButton, ElfConfigProvider, ElfDropdownMenu, ElfDropdownMenuContent, ElfDropdownMenuItem, ElfDropdownMenuShortcut, ElfDropdownMenuTrigger, ElfSheet, ElfSheetContent, ElfSheetDescription, ElfSheetHeader, ElfSheetTitle, ElfSpinner, ElfToaster, ElfTooltip, ElfTooltipContent, ElfTooltipProvider, ElfTooltipTrigger, toast,
 } from '@xouyi/elfui'
-import { Camera, ChevronDown, FolderOpen, Keyboard, PanelLeft, Redo2, Undo2 } from '@lucide/vue'
+import { Camera, ChevronDown, CircleCheck, FolderOpen, Keyboard, LoaderCircle, PanelLeft, Pencil, QrCode, Redo2, TriangleAlert, Undo2 } from '@lucide/vue'
 import { APP_NAME, APP_AUTHOR, ACCEPT } from './constants'
-import { loadSettings, presetSettings, PRESETS, saveSettings } from './ascii/settings'
+import { loadSettings, presetSettings, PRESETS, saveSettings, type Settings } from './ascii/settings'
+import { AsciiPipeline } from './ascii/pipeline'
+import type { QrMade, QrMode, QrParams } from './ascii/qr'
 import { createDemoPictures } from './ascii/demoPictures'
 import { HANDOFF_PARAM, takeHandoff } from './ascii/handoff'
 import { cleanLoop } from './ascii/loopSource'
@@ -58,6 +60,11 @@ const TimelineEditor = defineAsyncComponent(loadTimeline)
 const ShortcutsDialog = defineAsyncComponent(loadShortcuts)
 const shortcutsMounted = ref(false)
 watch(shortcutsOpen, (v) => { if (v) shortcutsMounted.value = true })
+// The QR dialog carries the QR encoder: its chunk is fetched the first time it opens (and at idle time once a code is open).
+const QrDialog = defineAsyncComponent(() => import('./components/QrDialog.vue'))
+const qrOpen = ref(false)
+const qrMounted = ref(false)
+watch(qrOpen, (v) => { if (v) qrMounted.value = true })
 const { wide, available, columnOpen, sheetOpen, expanded, toggle: toggleRecent } = useRecentSidebar()
 const toastPosition = computed(() => (wide.value ? 'bottom-right' : 'bottom-center') as 'bottom-right' | 'bottom-center')
 const stage = ref<InstanceType<typeof PreviewStage>>()
@@ -74,6 +81,87 @@ const dragging = ref(false)
 const fileInput = ref<HTMLInputElement>()
 let dragDepth = 0
 let loadToken = 0
+
+// ---- QR code. A generated code is an ordinary picture (see ascii/qr.ts) that opens with a look made for it.
+interface QrOpen {
+  file: File
+  params: QrParams
+  mode: QrMode
+}
+const qr = shallowRef<QrOpen | null>(null)
+/** The user's own look from before a code opened; it is what stays saved, and it is put back when the code is left. */
+let qrLookBefore: Settings | null = null
+/** True while a new code opens, so replacing one code with another keeps the first look-before. */
+let keepQr = false
+/** The values of the last code made (the dialog starts from them when no code is open). */
+const qrDraft = shallowRef<QrParams | null>(null)
+/** The open still picture, offered to the dialog as the picture to use. */
+const qrCurrent = shallowRef<File | null>(null)
+const qrScan = ref<'checking' | 'ok' | 'bad'>('checking')
+
+function leaveQr(restoreLook: boolean) {
+  if (!qr.value && !qrLookBefore) return
+  if (restoreLook && qrLookBefore) Object.assign(settings, qrLookBefore)
+  qrLookBefore = null
+  qr.value = null
+}
+
+function openQrDialog() {
+  const s = source.value
+  qrCurrent.value = baseFile && !qr.value && s && s.kind === 'image' && !s.isAnimated && !edit.seq ? baseFile : null
+  qrOpen.value = true
+}
+
+async function onQrCreated(made: QrMade, params: QrParams) {
+  const hadLook = qrLookBefore
+  qrLookBefore ??= { ...settings } // before openFile applies the code's look, so nothing saves that look meanwhile
+  keepQr = true
+  let res: OpenResult
+  try {
+    res = await openFile(made.file, undefined, false, made.look)
+  } finally {
+    keepQr = false
+  }
+  if (res !== 'ok') {
+    qrLookBefore = hadLook
+    return
+  }
+  qr.value = { file: made.file, params, mode: made.mode }
+  qrDraft.value = params
+}
+
+// The scan check: the look as it is now is drawn off screen and decoded, a moment after the last change.
+let qrTimer = 0
+let qrRun = 0
+function scheduleQrScan() {
+  clearTimeout(qrTimer)
+  qrRun++
+  if (!qr.value) return
+  qrScan.value = 'checking'
+  qrTimer = window.setTimeout(runQrScan, 600)
+}
+async function runQrScan() {
+  const code = qr.value
+  const src = source.value
+  if (!code || !src) return
+  const run = ++qrRun
+  const { scanCanvas } = await import('./ascii/qrScan')
+  if (run !== qrRun) return
+  const pipe = new AsciiPipeline(document.createElement('canvas'))
+  let ok = false
+  try {
+    pipe.process(src, settings, 1)
+    const r = scanCanvas(pipe.canvas, code.params.text)
+    ok = r.full && r.small
+  } catch {
+    ok = false
+  } finally {
+    pipe.dispose()
+  }
+  if (run === qrRun && qr.value === code) qrScan.value = ok ? 'ok' : 'bad'
+}
+watch([qr, source], scheduleQrScan)
+watch(settings, scheduleQrScan, { deep: true })
 
 // ---- Sequence (several pictures and clips on the picture track). `edit.seq` is the saved clip list; this map holds the
 // loaded file of every clip. The live SequenceSource (the `base`) owns the sources; a replaced one is only released.
@@ -100,7 +188,8 @@ function flushSettings() {
   if (!saveTimer) return
   clearTimeout(saveTimer)
   saveTimer = 0
-  saveSettings(settings)
+  // While a QR code is open its look is not the user's: their own look stays what is saved (it comes back when the code is left).
+  saveSettings(qrLookBefore ?? settings)
 }
 watch(
   settings,
@@ -562,6 +651,7 @@ function restoreEdit(next: EditSpec, single: string | null) {
 }
 
 function setSource(next: FrameSource, saved?: EditSpec | null) {
+  if (!keepQr) leaveQr(!(next instanceof SequenceSource))
   // An export reads the old source; it has to stop before that source is torn down.
   cancelExport()
   projectEpoch++
@@ -596,7 +686,7 @@ function setSource(next: FrameSource, saved?: EditSpec | null) {
 /** 'ok': the file is open. 'failed': it could not be read (the previous project stays). 'stale': another file was opened meanwhile. */
 type OpenResult = 'ok' | 'failed' | 'stale'
 /** `temporary`: the file is a built-in demo picture, so it is never written to Recent. */
-async function openFile(file: File, project?: Project, temporary = false): Promise<OpenResult> {
+async function openFile(file: File, project?: Project, temporary = false, look?: Settings): Promise<OpenResult> {
   const token = ++loadToken
   loading.value = true
   loadingName.value = file.name
@@ -612,6 +702,11 @@ async function openFile(file: File, project?: Project, temporary = false): Promi
     syncSeqState()
     let saved: Project | undefined = project
     resetHistory()
+    if (look) {
+      // A generated picture comes with the look it needs; the history starts from it.
+      Object.assign(settings, look)
+      resetHistory()
+    }
     if (project) {
       // A saved project comes back with the look it was left with.
       Object.assign(settings, project.settings)
@@ -1809,6 +1904,18 @@ defineExpose({ openFile, openDemo })
             </ElfTooltip>
           </div>
           <div v-if="source" class="flex items-center gap-2">
+            <template v-if="qr">
+              <ElfBadge :variant="qrScan === 'ok' ? 'success' : qrScan === 'bad' ? 'warning' : 'outline'" class="gap-1 max-lg:h-7" role="status">
+                <LoaderCircle v-if="qrScan === 'checking'" class="size-3 animate-spin" aria-hidden="true" />
+                <CircleCheck v-else-if="qrScan === 'ok'" class="size-3" aria-hidden="true" />
+                <TriangleAlert v-else class="size-3" aria-hidden="true" />
+                {{ qrScan === 'ok' ? 'Scans' : qrScan === 'bad' ? 'May not scan' : 'Checking' }}
+              </ElfBadge>
+              <ElfButton variant="outline" size="sm" class="max-lg:h-10 max-sm:w-10 max-sm:px-0" aria-label="Edit QR" :disabled="loading" @click="openQrDialog">
+                <Pencil class="size-4 sm:hidden" aria-hidden="true" />
+                <span class="max-sm:hidden">Edit QR</span>
+              </ElfButton>
+            </template>
             <ElfDropdownMenu>
               <ElfTooltip>
                 <ElfTooltipTrigger as-child>
@@ -1832,6 +1939,10 @@ defineExpose({ openFile, openDemo })
                   <Camera class="size-4" aria-hidden="true" />
                   Camera
                 </ElfDropdownMenuItem>
+                <ElfDropdownMenuItem :disabled="loading" @select="openQrDialog">
+                  <QrCode class="size-4" aria-hidden="true" />
+                  QR code
+                </ElfDropdownMenuItem>
               </ElfDropdownMenuContent>
             </ElfDropdownMenu>
             <QuickExport :source="source" :settings="settings" />
@@ -1848,7 +1959,7 @@ defineExpose({ openFile, openDemo })
               <PreviewStage ref="stage" :source="source" :base="base" :edit="edit" :settings="settings" @shown="onShown" @crop="onCrop" @recorded="onRecorded" />
               <TimelineEditor />
             </template>
-            <EmptyState v-else @pick="onPickMany" @demo="openDemo" @source="openSource" />
+            <EmptyState v-else @pick="onPickMany" @demo="openDemo" @source="openSource" @qr="openQrDialog" />
             <div v-if="loading" class="absolute inset-3 z-10 flex flex-col items-center justify-center gap-3 rounded-xl bg-background/80 p-4 text-center">
               <ElfSpinner size="lg" label="Loading file" />
               <span class="max-w-full truncate text-sm text-muted-foreground">{{ loadingName }}</span>
@@ -1861,6 +1972,7 @@ defineExpose({ openFile, openDemo })
         </main>
 
         <ShortcutsDialog v-if="shortcutsMounted" v-model:open="shortcutsOpen" />
+        <QrDialog v-if="qrMounted" v-model:open="qrOpen" :initial="qr?.params ?? qrDraft" :current="qrCurrent" :font-id="settings.fontId" @created="onQrCreated" />
         <ElfSheet v-if="!wide" v-model:open="sheetOpen">
           <ElfSheetContent id="recent-sidebar" side="left" class="gap-2">
             <ElfSheetHeader>

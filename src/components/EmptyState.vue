@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { ElfButton, ElfFileUpload, toast } from '@xouyi/elfui'
-import { Camera, Play } from '@lucide/vue'
+import { Camera, Play, QrCode } from '@lucide/vue'
 import { MAX_SEQ_CLIPS } from '../ascii/sequenceTimeline'
 import { ACCEPT } from '../constants'
 import { cameraStarting, cameraSupported, startCamera } from '../composables/useCamera'
@@ -9,7 +9,7 @@ import { cameraStarting, cameraSupported, startCamera } from '../composables/use
 import type { FrameSource } from '../ascii/source'
 
 // `source` hands the app a ready-made source that does not come from a file (for example a camera).
-const emit = defineEmits<{ pick: [files: File[]]; demo: [name: 'night' | 'looks' | 'sequence']; source: [source: FrameSource] }>()
+const emit = defineEmits<{ pick: [files: File[]]; demo: [name: 'night' | 'looks' | 'sequence']; source: [source: FrameSource]; qr: [] }>()
 const files = ref<File[]>([])
 
 watch(files, (list) => {
@@ -60,10 +60,16 @@ function onReject(items: { file: File; message: string }[]) {
           <span class="truncate">{{ d.label }}</span>
         </ElfButton>
       </div>
-      <ElfButton v-if="canCamera" variant="outline" class="max-lg:h-10" :disabled="starting" :loading="starting" @click="useCamera">
-        <Camera v-if="!starting" class="size-4" aria-hidden="true" />
-        {{ starting ? 'Starting camera…' : 'Use camera' }}
-      </ElfButton>
+      <div class="grid gap-2" :class="canCamera ? 'grid-cols-2' : ''">
+        <ElfButton v-if="canCamera" variant="outline" class="max-lg:h-10" :disabled="starting" :loading="starting" @click="useCamera">
+          <Camera v-if="!starting" class="size-4" aria-hidden="true" />
+          <span class="truncate">{{ starting ? 'Starting camera…' : 'Use camera' }}</span>
+        </ElfButton>
+        <ElfButton variant="outline" class="max-lg:h-10" @click="emit('qr')">
+          <QrCode class="size-4 shrink-0" aria-hidden="true" />
+          <span class="truncate">QR code</span>
+        </ElfButton>
+      </div>
     </div>
   </div>
 </template>
