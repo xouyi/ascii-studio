@@ -3,6 +3,7 @@
 import { Converter, rowsFor, type AsciiFrame } from './convert'
 import type { Pcm } from './audio/types'
 import { AsciiPipeline, buildOptions } from './pipeline'
+import { finishAnimated, stampFinishTime } from './finish'
 import { frameToText, layoutFor, maxScaleFor, measureCharAspect, Renderer, type RenderOptions } from './render'
 import { getFont, type Settings } from './settings'
 import type { FrameReader, FrameScan, FrameSource } from './source'
@@ -106,7 +107,8 @@ export async function exportPng(source: FrameSource, s: Settings, scale: number,
   const size = exportSize(source, s, scale, frame)
   const fit = document.createElement('canvas')
   try {
-    pipe.process(source, s, size.scale)
+    // The frame on screen: a video's Finish overlays animate with its time, a still picture's are static.
+    pipe.process(source, stampFinishTime(s, source.isAnimated ? source.time : 0), size.scale)
     let out = canvas
     if (frame && (canvas.width !== size.width || canvas.height !== size.height)) out = fitCanvas(fit, canvas, size.width, size.height)
     if (watermark) stampWatermark(out, s)
@@ -205,7 +207,8 @@ async function recordRealtime(
   const prevTime = source.time
   source.pause()
   await source.seek(0)
-  const first = pipe.process(source, opts.settingsAt ? opts.settingsAt(0) : s, k)
+  const at = (t: number) => stampFinishTime(opts.settingsAt ? opts.settingsAt(t) : s, t)
+  const first = pipe.process(source, at(0), k)
   const mark = opts.watermark ? makeWatermark(first.width, first.height, s.bgColor, false) : null
   if (mark) drawWatermark(canvas.getContext('2d')!, mark)
 
@@ -218,8 +221,7 @@ async function recordRealtime(
   const stopped = new Promise<void>((resolve) => {
     rec.onstop = () => resolve()
   })
-  const at = opts.settingsAt
-  const look = () => (at ? at(source.time) : s)
+  const look = () => at(source.time)
   const paint = () => {
     pipe.process(source, look(), k)
     if (mark) drawWatermark(canvas.getContext('2d')!, mark)
@@ -724,7 +726,8 @@ async function encodeVideo(
   // The look of output frame `i`: the Audio FX settings of its slot time. The font and glyph ramp always come from the
   // base settings; the column count may follow the sound (`fxCols`), but the canvas keeps the base grid's size
   // (render option `baseGrid`), so every frame has the size the encoder was configured for.
-  const settingsAt = opts.settingsAt
+  // Finish overlays animate with the slot time, so a frame needs its own look even when nothing else varies over time.
+  const settingsAt = opts.settingsAt || finishAnimated(s) ? (tm: number) => stampFinishTime(opts.settingsAt ? opts.settingsAt(tm) : s, tm) : undefined
   const optionCache = new Map<number, FrameOptions>()
   let lastLook: Settings | null = null
   let lastOptions: FrameOptions = baseOptions
@@ -1098,7 +1101,7 @@ export async function exportGif(source: FrameSource, s: Settings, scale: number,
       if (opts.signal?.aborted) throw new ExportAbort()
       const f = plan.frames[i]!
       await source.seek(f.t)
-      const layout = pipe.process(source, opts.settingsAt ? opts.settingsAt(f.t) : s, plan.scale)
+      const layout = pipe.process(source, stampFinishTime(opts.settingsAt ? opts.settingsAt(f.t) : s, f.t), plan.scale)
       let width = layout.width
       let height = layout.height
       let from = canvas

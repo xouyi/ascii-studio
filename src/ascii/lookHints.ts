@@ -27,4 +27,11 @@ export const LOOK_HINTS: Record<string, string> = {
   glowSpread: 'How far the glow reaches.',
   hue: 'Rotates all colours around the colour wheel.',
   rgbSplit: 'Pulls the red and blue channels apart for a glitchy edge.',
+  grain: 'Adds film grain that flickers over time.',
+  vignette: 'Darkens the corners of the picture.',
+  scanlines: 'Draws horizontal screen lines with a slow roll, like an old monitor.',
+  paper: 'Lays a paper texture over everything, warmer toward 100.',
+  dust: 'Adds dust specks, hairs and scratches that flicker like old film.',
+  age: 'Fades and warms the picture like an old print: lifted blacks, less contrast, a sepia cast.',
+  lightLeak: 'Lets warm orange light seep in from the edge, drifting slowly.',
 }

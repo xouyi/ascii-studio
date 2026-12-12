@@ -3,6 +3,7 @@
 
 import { Renderer, type RenderOptions } from './render'
 import type { AsciiFrame } from './convert'
+import { finishToBitmap } from './finish'
 
 export interface PreviewJob {
   id: number
@@ -20,9 +21,13 @@ self.onmessage = async (e: MessageEvent<PreviewJob>) => {
   const port = self as unknown as Worker
   try {
     renderer ??= new Renderer(new OffscreenCanvas(2, 2) as unknown as HTMLCanvasElement)
-    const { data, width, height } = renderer.renderPixels(frame, options, scale)
+    // Finish overlays are drawn here on a canvas and handed over as a bitmap, so the picture is not read back.
+    const { finish, ...plain } = options
+    const { data, width, height } = renderer.renderPixels(frame, finish ? plain : options, scale)
     // The renderer reuses `data`; the bitmap is made before the next job can start (one in flight).
-    const bitmap = await createImageBitmap(new ImageData(data as Uint8ClampedArray<ArrayBuffer>, width, height))
+    const bitmap = finish
+      ? finishToBitmap(data, width, height, finish)
+      : await createImageBitmap(new ImageData(data as Uint8ClampedArray<ArrayBuffer>, width, height))
     port.postMessage({ id, bitmap, width, height } satisfies PreviewReply, [bitmap])
   } catch (err) {
     port.postMessage({ id, error: err instanceof Error ? err.message : String(err) } satisfies PreviewReply)

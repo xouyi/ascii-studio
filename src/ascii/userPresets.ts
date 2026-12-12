@@ -64,6 +64,14 @@ const VALIDATORS: Record<LookKey, (v: unknown) => boolean> = {
   hue: range(0, 360),
   rgbSplit: range(0, 100),
   glowSpread: range(0, 100),
+  // Finish overlays are looks too.
+  grain: range(0, 100),
+  vignette: range(0, 100),
+  scanlines: range(0, 100),
+  paper: range(0, 100),
+  dust: range(0, 100),
+  age: range(0, 100),
+  lightLeak: range(0, 100),
 }
 
 /** Fields stored only when relevant; see PresetLook. */

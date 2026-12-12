@@ -65,6 +65,13 @@ const CLIPS = [
   {key: 'glowSpread', section: 'Glow', kind: 'slider', label: 'Spread', to: [100]},
   {key: 'hue', section: 'Effects', kind: 'slider', label: 'Hue shift', to: [120, 240]},
   {key: 'rgbSplit', section: 'Effects', kind: 'slider', label: 'RGB split', to: [100]},
+  {key: 'grain', section: 'Finish', kind: 'slider', label: 'Grain', to: [100]},
+  {key: 'vignette', section: 'Finish', kind: 'slider', label: 'Vignette', to: [100]},
+  {key: 'scanlines', section: 'Finish', kind: 'slider', label: 'Scanlines', to: [100]},
+  {key: 'paper', section: 'Finish', kind: 'slider', label: 'Paper', to: [100]},
+  {key: 'dust', section: 'Finish', kind: 'slider', label: 'Dust and scratches', to: [100]},
+  {key: 'age', section: 'Finish', kind: 'slider', label: 'Age', to: [100]},
+  {key: 'lightLeak', section: 'Finish', kind: 'slider', label: 'Light leak', to: [100]},
 ]
 
 const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null

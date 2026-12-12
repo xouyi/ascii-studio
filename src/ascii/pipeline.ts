@@ -1,6 +1,7 @@
 // Glue: source frame -> converter -> renderer, driven by Settings.
 
 import { fxHex } from './fx'
+import { finishOptions } from './finish'
 import { Converter, EDGE_CHARS, rowsFor, type AsciiFrame, type ConvertOptions } from './convert'
 import { rampForSettings } from './charset'
 import { measureCharAspect, Renderer, type Layout, type RenderOptions } from './render'
@@ -33,6 +34,7 @@ export function buildOptions(s: Settings, source?: { width: number; height: numb
   const shake = s.shake ?? 0
   const rgbSplit = s.rgbSplit ?? 0
   const glowSpread = s.glowSpread ?? 0
+  const finish = finishOptions(s)
   return {
     convert: {
       cols,
@@ -67,6 +69,7 @@ export function buildOptions(s: Settings, source?: { width: number; height: numb
       ...(glowSpread > 0 ? { glowSpread } : {}),
       ...(colorFx && !monoFx ? { hue, flash, invertFlash } : {}),
       ...(zoom > 0 || shake > 0 || rgbSplit > 0 ? { fx: { zoom, shake, rgbSplit, shakeTime: s.fxTime ?? 0 } } : {}),
+      ...(finish ? { finish } : {}),
     },
   }
 }

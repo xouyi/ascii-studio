@@ -3,6 +3,7 @@
 
 import { EMPTY_GLYPH, type AsciiFrame } from './convert'
 import { applyColorFx, applyPixelFx, colorFxActive, releaseFxScratch, resolveFx, type FxOptions } from './fx'
+import { applyFinish, applyFinishToPixels, releaseFinish, type FinishOptions } from './finish'
 import { hexToRgb, type ColorMode } from './settings'
 
 export interface RenderOptions {
@@ -37,6 +38,8 @@ export interface RenderOptions {
   invertFlash?: number
   /** Zoom, shake and RGB split: a pixel post-process on the finished picture (see fx.ts). */
   fx?: FxOptions
+  /** Finish overlays (grain, vignette, ...), drawn last on the finished picture. Absent while all are 0 (see finish.ts). */
+  finish?: FinishOptions
   /**
    * The BASE grid, set only while the frame has a different grid (Audio FX moved the column count). The canvas keeps the
    * size the base grid has at this scale and the frame's cells share it, so the output size never changes.
@@ -177,6 +180,7 @@ export class Renderer {
     this.softAll = []
     this.softPasses = []
     releaseFxScratch()
+    releaseFinish()
     this.outBuf = new Uint8ClampedArray(0)
   }
 
@@ -316,6 +320,7 @@ export class Renderer {
       applyPixelFx(img.data, W, H, px, hexToRgb(o.bgColor), o.transparentBg)
       ctx.putImageData(img, 0, 0)
     }
+    if (o.finish) applyFinish(ctx, W, H, o.finish, o.transparentBg)
     return layout
   }
 
@@ -407,6 +412,7 @@ export class Renderer {
     // Zoom / shake / RGB split on the finished picture (the same pass the canvas renderer runs); nothing when all are 0.
     const px = resolveFx(o.fx, this.layout.cellW, this.layout.cellH)
     if (px) applyPixelFx(res.data, res.width, res.height, px, hexToRgb(o.bgColor), false)
+    if (o.finish) applyFinishToPixels(res.data, res.width, res.height, o.finish)
     return res
   }
 

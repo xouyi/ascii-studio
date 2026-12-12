@@ -106,6 +106,21 @@ export interface Settings {
   rgbSplit: number
   /** 0-100: widens the bloom radius (the glow amount sets its strength). */
   glowSpread: number
+  // ---- Finish: overlays drawn on the finished picture (see finish.ts). 0-100 each, 0 = off. Looks, not layout.
+  /** Film grain, animated over time. */
+  grain: number
+  /** Darkened corners. */
+  vignette: number
+  /** Horizontal CRT lines with a slow roll. */
+  scanlines: number
+  /** Paper texture (fibres, blotches, unevenness, a warm tone at high values). */
+  paper: number
+  /** Dust specks, hairs and vertical scratches that flicker like old film. */
+  dust: number
+  /** Faded, sepia toning: lifted blacks, lower contrast, warm cast. */
+  age: number
+  /** Warm light leaking in from an edge, drifting slowly. */
+  lightLeak: number
   /**
    * Seconds on the timeline this frame is drawn for. Not a setting: `modulate` puts it on the per-frame copy so
    * shake moves the same way in the preview and in exports. Absent in stored settings, never validated or saved.
@@ -152,6 +167,13 @@ export const DEFAULT_SETTINGS: Settings = {
   hue: 0,
   rgbSplit: 0,
   glowSpread: 0,
+  grain: 0,
+  vignette: 0,
+  scanlines: 0,
+  paper: 0,
+  dust: 0,
+  age: 0,
+  lightLeak: 0,
 }
 
 const STORAGE_KEY = 'ascii-studio:settings:v2'
@@ -160,6 +182,7 @@ const NUMBER_RANGES: Partial<Record<keyof Settings, [number, number]>> = {
   cols: [COLS_MIN, COLS_MAX], minBrightness: [0, 80], vivid: [0, 100], glow: [0, 100],
   brightness: [-100, 100], contrast: [-100, 100], gamma: [0.3, 3], saturation: [0, 300], edgeStrength: [0, 100],
   zoom: [0, 25], shake: [0, 100], flash: [0, 100], invertFlash: [0, 100], hue: [0, 360], rgbSplit: [0, 100], glowSpread: [0, 100],
+  grain: [0, 100], vignette: [0, 100], scanlines: [0, 100], paper: [0, 100], dust: [0, 100], age: [0, 100], lightLeak: [0, 100],
 }
 const CHOICES: Partial<Record<keyof Settings, string[]>> = {
   charset: CHARSETS.map((c) => c.id), fontId: FONTS.map((f) => f.id), paletteId: [...PALETTES.map((p) => p.id), CUSTOM_PALETTE_ID],
@@ -227,7 +250,7 @@ export function hexToRgb(hex: string): [number, number, number] {
 
 // ------------------------------------------------------------------ presets
 
-export const PRESET_GROUPS = ['Colour', 'Tinted', 'Mono', 'Outline', 'Retro'] as const
+export const PRESET_GROUPS = ['Colour', 'Tinted', 'Mono', 'Outline', 'Retro', 'Vintage'] as const
 export type PresetGroup = (typeof PRESET_GROUPS)[number]
 
 export interface Preset {
@@ -276,6 +299,12 @@ export const PRESETS: Preset[] = [
   { id: 'crtgreen', label: 'CRT green', group: 'Retro', patch: { charset: 'detailed', colorMode: 'mono', monoColor: '#33ff66', bgColor: '#010a03', glow: 75, glowSpread: 35, contrast: 25, bold: true } },
   { id: 'gameboy', label: 'Game Boy', group: 'Retro', patch: { charset: 'blocks', colorMode: 'tint', paletteId: 'custom', paletteDark: '#306230', paletteMid: '#8bac0f', paletteLight: '#9bbc0f', bgColor: '#0f380f', glow: 0, contrast: 25, dither: 'ordered' } },
   { id: 'vhs', label: 'VHS glitch', group: 'Retro', patch: { charset: 'standard', colorMode: 'color', minBrightness: 40, saturation: 170, contrast: 20, bgColor: '#0a0a0f', glow: 35, rgbSplit: 45, hue: 12 } },
+  // ---- Vintage: old photographs, paper and film (the Finish overlays)
+  { id: 'oldphoto', label: 'Old photo', group: 'Vintage', patch: { charset: 'detailed', colorMode: 'tint', paletteId: 'custom', paletteDark: '#241709', paletteMid: '#a8845a', paletteLight: '#f1e2bf', bgColor: '#150d05', glow: 12, contrast: 25, grain: 40, vignette: 60, dust: 35, age: 55, paper: 20 } },
+  { id: 'typewriter', label: 'Typewriter', group: 'Vintage', patch: { charset: 'detailed', colorMode: 'mono', monoColor: '#26221c', bgColor: '#e9e0cb', invert: true, glow: 0, contrast: 30, bold: true, paper: 75, grain: 18, vignette: 18, age: 22, dust: 12 } },
+  { id: 'vhstape', label: 'VHS tape', group: 'Vintage', patch: { charset: 'standard', colorMode: 'color', minBrightness: 40, vivid: 70, saturation: 170, contrast: 20, bgColor: '#08080d', glow: 40, rgbSplit: 40, hue: 8, scanlines: 60, grain: 40, vignette: 25 } },
+  { id: 'crtterminal', label: 'CRT terminal', group: 'Vintage', patch: { charset: 'detailed', colorMode: 'mono', monoColor: '#4dff7c', bgColor: '#010802', glow: 80, glowSpread: 40, contrast: 25, bold: true, scanlines: 85, vignette: 60, grain: 14 } },
+  { id: 'film8mm', label: '8 mm film', group: 'Vintage', patch: { charset: 'dots', colorMode: 'color', minBrightness: 40, vivid: 55, saturation: 120, contrast: 20, bgColor: '#0c0804', glow: 25, grain: 45, dust: 70, vignette: 50, age: 40, lightLeak: 50 } },
 ]
 
 /** The full settings a preset produces, keeping the user's size and font choices. */

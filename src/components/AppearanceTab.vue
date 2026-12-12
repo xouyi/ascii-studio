@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, useId } from 'vue'
 import { ElfButton, ElfInput, ElfLabel, ElfRadioGroup, ElfRadioGroupItem } from '@xouyi/elfui'
+import { FINISH_PICKS, matchFinishPick } from '../ascii/finish'
 import { sectionDefaults, type SectionId } from '../ascii/lookSections'
 import { REGION_LOCKED_KEYS } from '../ascii/regions'
 import { baseLook, editingLookRegion } from '../composables/useAudioTimeline'
@@ -40,6 +41,14 @@ const paletteId = computed({ get: () => s.value.paletteId, set: (v: string) => (
 const edgeMode = computed({ get: () => s.value.edgeMode, set: (v: string) => (s.value.edgeMode = v as EdgeMode) })
 const dither = computed({ get: () => s.value.dither, set: (v: string) => (s.value.dither = v as DitherMode) })
 const colorMode = computed({ get: () => s.value.colorMode, set: (v: string) => (s.value.colorMode = v as ColorMode) })
+const finishOptions = [...FINISH_PICKS.map((p) => ({ value: p.id, label: p.label })), { value: 'custom', label: 'Custom' }]
+const finishPick = computed({
+  get: () => matchFinishPick(s.value),
+  set: (id: string) => {
+    const p = FINISH_PICKS.find((x) => x.id === id)
+    if (p) Object.assign(s.value, p.values)
+  },
+})
 const modeIds = modes.map(() => useId())
 
 // Open state: every section is open on load; closing one lasts for the session only.
@@ -48,14 +57,14 @@ try {
 } catch {
   /* storage unavailable */
 }
-const openState = reactive<Record<SectionId, boolean>>({ characters: true, colour: true, tone: true, detail: true, glow: true, effects: true })
+const openState = reactive<Record<SectionId, boolean>>({ characters: true, colour: true, tone: true, detail: true, glow: true, effects: true, finish: true })
 function setOpen(id: SectionId, v: boolean) {
   openState[id] = v
 }
 const openModel = (id: SectionId) => computed({ get: () => openState[id], set: (v: boolean) => setOpen(id, v) })
 const open = {
   characters: openModel('characters'), colour: openModel('colour'), tone: openModel('tone'),
-  detail: openModel('detail'), glow: openModel('glow'), effects: openModel('effects'),
+  detail: openModel('detail'), glow: openModel('glow'), effects: openModel('effects'), finish: openModel('finish'),
 }
 // While a look region is edited its layout keys (columns, characters, font, outlines, ...) belong to the base look: they are hidden and never reset.
 const region = computed(() => editingLookRegion.value !== null)
@@ -137,6 +146,17 @@ function resetAll() {
     <SettingsSection v-model:open="open.effects.value" title="Effects" :dirty="dirty('effects')" @reset="reset('effects')">
       <SliderField v-model="s.hue" hint="hue" label="Hue shift" suffix="°" :min="0" :max="360" :default-value="DEFAULT_SETTINGS.hue" />
       <SliderField v-model="s.rgbSplit" hint="rgbSplit" label="RGB split" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.rgbSplit" />
+    </SettingsSection>
+
+    <SettingsSection v-model:open="open.finish.value" title="Finish" :dirty="dirty('finish')" @reset="reset('finish')">
+      <SelectField v-model="finishPick" label="Finish" :options="finishOptions" />
+      <SliderField v-model="s.grain" hint="grain" label="Grain" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.grain" />
+      <SliderField v-model="s.vignette" hint="vignette" label="Vignette" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.vignette" />
+      <SliderField v-model="s.scanlines" hint="scanlines" label="Scanlines" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.scanlines" />
+      <SliderField v-model="s.paper" hint="paper" label="Paper" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.paper" />
+      <SliderField v-model="s.dust" hint="dust" label="Dust and scratches" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.dust" />
+      <SliderField v-model="s.age" hint="age" label="Age" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.age" />
+      <SliderField v-model="s.lightLeak" hint="lightLeak" label="Light leak" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.lightLeak" />
     </SettingsSection>
 
     <ElfButton variant="outline" size="sm" class="mt-3 max-lg:h-10" @click="resetAll">Reset all settings</ElfButton>

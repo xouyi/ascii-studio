@@ -26,6 +26,7 @@ import { CameraRecorder, canRecordCamera, snapshot, stamp, type RecorderStop } f
 import { savePhoto } from '../composables/useProjects'
 import { thumbnailOf } from '../ascii/projects'
 import { toast } from '@xouyi/elfui'
+import { stampFinishTime } from '../ascii/finish'
 import { PLAYING_PIXELS, PREVIEW_PIXELS, PreviewRenderer, type PreviewShown } from '../ascii/preview'
 import type { Settings } from '../ascii/settings'
 import type { FrameSource } from '../ascii/source'
@@ -283,8 +284,10 @@ function render() {
     if (!held.value) {
       // `drawing` is what the frame now in flight shows; a dropped frame leaves it as it was.
       const before = drawing
-      const look = previewSettings(props.settings, props.source.time)
-      modulated = look !== props.settings
+      const resolved = previewSettings(props.settings, props.source.time)
+      modulated = resolved !== props.settings
+      // Finish overlays (grain, dust, ...) animate with the video's time; a still picture's are static.
+      const look = stampFinishTime(resolved, props.source.isAnimated ? props.source.time : 0)
       drawing = shownSource.value
       if (!preview.draw(drawing, look, box.w, box.h, window.devicePixelRatio || 1, fast ? PLAYING_PIXELS : PREVIEW_PIXELS)) drawing = before
     }

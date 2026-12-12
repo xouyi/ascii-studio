@@ -156,7 +156,7 @@ onBeforeUnmount(() => {
 useReveal(featuresEl)
 
 const features = [
-  { icon: Palette, title: 'Colour, mono and palette', text: '26 built-in looks with glow, dithering and outlines. A ! card on each setting shows an example.' },
+  { icon: Palette, title: 'Colour, mono and palette', text: '31 built-in looks with glow, dithering and outlines. A ! card on each setting shows an example.' },
   { icon: Clapperboard, title: 'Timeline editor', text: 'Trim, split, loop, multi-select, snap, undo and redo, with keyboard shortcuts.' },
   { icon: Images, title: 'Picture sequences', text: 'Join pictures with transitions, zoom and pan, and cut on the beat.' },
   { icon: AudioLines, title: 'Sound and Audio FX', text: 'The look reacts to bass, mids, treble and beat, even the column density. 24 presets.' },

@@ -2,7 +2,7 @@
 
 import { DEFAULT_SETTINGS, type Settings } from './settings'
 
-export type SectionId = 'characters' | 'colour' | 'tone' | 'detail' | 'glow' | 'effects'
+export type SectionId = 'characters' | 'colour' | 'tone' | 'detail' | 'glow' | 'effects' | 'finish'
 
 export interface SectionDef {
   id: SectionId
@@ -17,6 +17,7 @@ export const LOOK_SECTIONS: SectionDef[] = [
   { id: 'detail', title: 'Detail', keys: ['edgeMode', 'edgeStrength', 'dither'] },
   { id: 'glow', title: 'Glow', keys: ['glow', 'glowSpread'] },
   { id: 'effects', title: 'Effects', keys: ['hue', 'rgbSplit'] },
+  { id: 'finish', title: 'Finish', keys: ['grain', 'vignette', 'scanlines', 'paper', 'dust', 'age', 'lightLeak'] },
 ]
 
 const section = (id: SectionId) => LOOK_SECTIONS.find((x) => x.id === id)!
@@ -42,6 +43,7 @@ export function defaultOpen(s: Settings): Record<SectionId, boolean> {
     detail: sectionDirty(s, 'detail'),
     glow: false,
     effects: sectionDirty(s, 'effects'),
+    finish: sectionDirty(s, 'finish'),
   }
 }
 
