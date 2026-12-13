@@ -9,6 +9,8 @@ export interface DragBase {
   el: HTMLElement
   x0: number
   lastX: number
+  y0: number
+  lastY: number
   alt: boolean
   moved: boolean
 }
@@ -72,13 +74,14 @@ export function usePointerDrag<D extends DragBase>(o: {
     } catch {
       /* pointer already gone */
     }
-    drag = { pid: e.pointerId, el, x0: e.clientX, lastX: e.clientX, alt: e.altKey, moved: false, ...extra } as D
+    drag = { pid: e.pointerId, el, x0: e.clientX, lastX: e.clientX, y0: e.clientY, lastY: e.clientY, alt: e.altKey, moved: false, ...extra } as D
     window.addEventListener('keydown', onEsc, true)
   }
   function move(e: PointerEvent) {
     const d = drag
     if (!d || e.pointerId !== d.pid) return
     d.lastX = e.clientX
+    d.lastY = e.clientY
     d.alt = e.altKey
     if (!raf) {
       raf = requestAnimationFrame(() => {
@@ -91,6 +94,7 @@ export function usePointerDrag<D extends DragBase>(o: {
     const d = drag
     if (!d || e.pointerId !== d.pid) return
     d.lastX = e.clientX
+    d.lastY = e.clientY
     d.alt = e.altKey
     if (raf) cancelAnimationFrame(raf)
     raf = 0

@@ -313,7 +313,7 @@ function pickRegion(kind: RegionKind, id: string, user = true) {
   if (!r || !user) return
   const t = transport.time.value
   if (t < r.start || t > effectiveRegionEnd(r)) transport.seek(r.start)
-  if (kind !== 'text') settingsTab.value = kind === 'look' ? 'look' : 'audiofx'
+  settingsTab.value = kind === 'look' ? 'look' : kind === 'fx' ? 'audiofx' : 'text'
 }
 /** The base look counts as selected while no clip or region is, and the side panel shows the Look or Presets tab. */
 const baseSelected = computed(() => !selectedRegion.value && selectedId.value === null && (settingsTab.value === 'look' || settingsTab.value === 'presets'))

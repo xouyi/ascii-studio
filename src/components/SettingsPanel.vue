@@ -1,15 +1,16 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, ref } from 'vue'
+import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import { ElfButton, ElfTabs, ElfTabsContent, ElfTabsList, ElfTabsTrigger } from '@xouyi/elfui'
 import type { Settings } from '../ascii/settings'
 import type { FrameSource } from '../ascii/source'
-import { activeFxRegion, baseLook, clearRegionSelection, editingFxRegion, editingLookRegion, effectiveRegionEnd, hasAudio, timelineDuration } from '../composables/useAudioTimeline'
+import { activeFxRegion, baseLook, clearRegionSelection, editingFxRegion, editingLookRegion, editingTextRegion, effectiveRegionEnd, hasAudio, timelineDuration } from '../composables/useAudioTimeline'
 import { qrActive } from '../composables/useQr'
 import { settingsTab, type SettingsTab } from '../composables/useSettingsTab'
 import { formatTime } from './timeline/timelineMath'
 import AppearanceTab from './AppearanceTab.vue'
 import PresetsTab from './PresetsTab.vue'
 import RegionTiming from './RegionTiming.vue'
+import TextTab from './TextTab.vue'
 
 // Tabs that are not open at start are their own chunks (App.vue fetches them at idle time).
 const ExportTab = defineAsyncComponent(() => import('./ExportTab.vue'))
@@ -30,6 +31,7 @@ const active = computed({
     // A QR code has its own tabs (QR, Look, Export); the others are not there while one is open.
     if (qrActive.value) return t === 'look' || t === 'export' ? t : 'qr'
     if (t === 'qr') return 'presets'
+    if (t === 'text') return editingTextRegion.value ? 'text' : 'look'
     return t === 'audiofx' && !audioFx.value ? 'look' : t
   },
   set: (v: string) => {
@@ -39,20 +41,34 @@ const active = computed({
   },
 })
 
+// The Text tab only exists while a text region is edited; when it is gone the panel goes back to the Look tab (reads the selection, writes the tab).
+watch(editingTextRegion, (r) => {
+  if (!r && settingsTab.value === 'text') settingsTab.value = 'look'
+})
+
 /**
  * What the tab edits, shown on the tabs where it matters. Look / Presets (timeline projects): the selected look region (with
  * Done) or the base look. Audio FX: the selected region (with Done) or the one under the playhead; nothing when there is none.
  */
-const banner = computed(() => {
+const TONES = {
+  look: { box: 'border-track-look/50 bg-track-look/10', dot: 'bg-track-look' },
+  fx: { box: 'border-track-fx/50 bg-track-fx/10', dot: 'bg-track-fx' },
+  text: { box: 'border-info/50 bg-info/10', dot: 'bg-info' },
+}
+const banner = computed((): { tone: keyof typeof TONES; done: boolean; text: string } | null => {
   const range = (r: { start: number; end: number; toEnd: boolean }) => `${formatTime(r.start, 1)} – ${formatTime(effectiveRegionEnd(r), 1)}`
   if (active.value === 'audiofx') {
     const r = activeFxRegion.value
-    return r ? { look: false, done: editingFxRegion.value !== null, text: r.name ? `${r.name} · ${range(r)}` : `Audio FX region · ${range(r)}` } : null
+    return r ? { tone: 'fx', done: editingFxRegion.value !== null, text: r.name ? `${r.name} · ${range(r)}` : `Audio FX region · ${range(r)}` } : null
+  }
+  if (active.value === 'text') {
+    const r = editingTextRegion.value
+    return r ? { tone: 'text', done: true, text: r.name ? `${r.name} · ${range(r)}` : `Text · ${range(r)}` } : null
   }
   if (qrActive.value || (active.value !== 'presets' && active.value !== 'look')) return null
   const r = editingLookRegion.value
-  if (r) return { look: true, done: true, text: r.name ? `${r.name} · ${range(r)}` : `Look region · ${range(r)}` }
-  return timelineDuration.value > 0 ? { look: true, done: false, text: 'Base look · whole video' } : null
+  if (r) return { tone: 'look', done: true, text: r.name ? `${r.name} · ${range(r)}` : `Look region · ${range(r)}` }
+  return timelineDuration.value > 0 ? { tone: 'look', done: false, text: 'Base look · whole video' } : null
 })
 </script>
 
@@ -66,15 +82,16 @@ const banner = computed(() => {
         <ElfTabsTrigger v-else value="presets" class="flex-1">Presets</ElfTabsTrigger>
         <ElfTabsTrigger value="look" class="flex-1">Look</ElfTabsTrigger>
         <ElfTabsTrigger v-if="audioFx" value="audiofx" class="flex-1">Audio FX</ElfTabsTrigger>
+        <ElfTabsTrigger v-if="editingTextRegion" value="text" class="flex-1">Text</ElfTabsTrigger>
         <ElfTabsTrigger value="export" class="flex-1">Export</ElfTabsTrigger>
       </ElfTabsList>
       <div
         v-if="banner"
         class="mt-2 flex items-center gap-2 rounded-md border py-1 pl-2.5 text-xs"
-        :class="[banner.look ? 'border-track-look/50 bg-track-look/10' : 'border-track-fx/50 bg-track-fx/10', banner.done ? 'pr-1' : 'pr-2.5']"
+        :class="[TONES[banner.tone].box, banner.done ? 'pr-1' : 'pr-2.5']"
         role="status"
       >
-        <span class="size-2 shrink-0 rounded-full" :class="banner.look ? 'bg-track-look' : 'bg-track-fx'" aria-hidden="true" />
+        <span class="size-2 shrink-0 rounded-full" :class="TONES[banner.tone].dot" aria-hidden="true" />
         <span class="min-w-0 flex-1 truncate">{{ banner.text }}</span>
         <ElfButton v-if="banner.done" variant="ghost" size="sm" class="h-6 px-2 text-xs max-lg:h-9" @click="clearRegionSelection">Done</ElfButton>
       </div>
@@ -89,6 +106,7 @@ const banner = computed(() => {
       <RegionTiming v-if="activeFxRegion" kind="fx" :region="activeFxRegion" />
       <ReactiveTab />
     </ElfTabsContent>
+    <ElfTabsContent v-if="editingTextRegion" value="text" class="pt-2"><TextTab :region="editingTextRegion" /></ElfTabsContent>
     <ElfTabsContent value="export" class="pt-3"><ExportTab :source="source" :settings="baseLook ?? settings" /></ElfTabsContent>
   </ElfTabs>
 </template>

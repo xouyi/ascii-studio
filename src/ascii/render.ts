@@ -5,6 +5,9 @@ import { EMPTY_GLYPH, type AsciiFrame } from './convert'
 import { applyColorFx, applyPixelFx, colorFxActive, releaseFxScratch, resolveFx, type FxOptions } from './fx'
 import { applyFinish, applyFinishToPixels, releaseFinish, type FinishOptions } from './finish'
 import { hexToRgb, type ColorMode } from './settings'
+import { drawTexts } from './textDraw'
+import type { TextOverlay } from './textOverlay'
+import { blendWatermark } from './watermark'
 
 export interface RenderOptions {
   /**
@@ -40,6 +43,8 @@ export interface RenderOptions {
   invertFlash?: number
   /** Zoom, shake and RGB split: a pixel post-process on the finished picture (see fx.ts). */
   fx?: FxOptions
+  /** Overlay-mode texts, drawn on the finished picture (after Audio FX, before Finish overlays; see textDraw.ts). */
+  overlays?: TextOverlay[]
   /** Finish overlays (grain, vignette, ...), drawn last on the finished picture. Absent while all are 0 (see finish.ts). */
   finish?: FinishOptions
   /**
@@ -158,6 +163,8 @@ export class Renderer {
   private glow1 = makeCanvas()
   private glow2 = makeCanvas()
   private atlas = makeCanvas()
+  /** Scratch for the pixel path's overlay texts (one per renderer). */
+  private textCanvas: HTMLCanvasElement | null = null
   private atlasKey = ''
   private atlasFamily = ''
   private atlasCellW = 0
@@ -172,7 +179,8 @@ export class Renderer {
 
   /** Releases the pixel memory of every scratch canvas (the output canvas is left to its owner). */
   dispose() {
-    for (const c of [this.layer, this.glow1, this.glow2, this.atlas]) c.width = c.height = 0
+    for (const c of [this.layer, this.glow1, this.glow2, this.atlas, this.textCanvas]) if (c) c.width = c.height = 0
+    this.textCanvas = null
     this.layerImg = null
     this.masks = []
     this.atlasKey = ''
@@ -322,6 +330,7 @@ export class Renderer {
       applyPixelFx(img.data, W, H, px, hexToRgb(o.bgColor), o.transparentBg)
       ctx.putImageData(img, 0, 0)
     }
+    if (o.overlays) drawTexts(ctx, W, H, o.overlays)
     if (o.finish) applyFinish(ctx, W, H, o.finish, o.transparentBg)
     return layout
   }
@@ -414,8 +423,22 @@ export class Renderer {
     // Zoom / shake / RGB split on the finished picture (the same pass the canvas renderer runs); nothing when all are 0.
     const px = resolveFx(o.fx, this.layout.cellW, this.layout.cellH)
     if (px) applyPixelFx(res.data, res.width, res.height, px, hexToRgb(o.bgColor), false)
+    if (o.overlays) this.textToPixels(res.data, res.width, res.height, o.overlays)
     if (o.finish) applyFinishToPixels(res.data, res.width, res.height, o.finish)
     return res
+  }
+
+  /** Draws the overlay texts on a scratch canvas and blends only the part they touched into the pixels (works in a worker). */
+  private textToPixels(data: Uint8ClampedArray, W: number, H: number, texts: TextOverlay[]) {
+    const c = (this.textCanvas ??= makeCanvas())
+    if (c.width !== W || c.height !== H) {
+      c.width = W
+      c.height = H
+    }
+    const cx = c.getContext('2d', { willReadFrequently: true })!
+    cx.clearRect(0, 0, W, H)
+    const b = drawTexts(cx, W, H, texts)
+    if (b) blendWatermark(data, W, H, { x: b.x, y: b.y, width: b.w, height: b.h, data: cx.getImageData(b.x, b.y, b.w, b.h).data })
   }
 
   private drawPixels(frame: AsciiFrame, o: RenderOptions, scale: number): { data: Uint8ClampedArray; width: number; height: number } {

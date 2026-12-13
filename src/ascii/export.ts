@@ -771,7 +771,11 @@ async function encodeVideo(
   // (see `settle`); a slot whose grid was not prepared is read by seeking instead, so the result stays exact.
   let colsVary = false
   if (settingsAt) {
-    for (let i = 0; i < total && !colsVary; i++) colsVary = settingsAt(slotTime(i)).fxCols !== undefined
+    // A grid text is stamped into the converted cells (its typewriter changes them), so such frames are converted per slot like moving grids.
+    for (let i = 0; i < total && !colsVary; i++) {
+      const st = settingsAt(slotTime(i))
+      colsVary = st.fxCols !== undefined || !!st.texts?.some((t) => t.mode === 'grid')
+    }
   }
   // Converter options are plain numbers and flags, so their text tells two looks apart (and equal ones together).
   const lookKeys = new WeakMap<object, string>()
@@ -914,7 +918,7 @@ async function encodeVideo(
       scanning = false
       wake()
     } else {
-      if (colsVary && useScan) plan.notes.push('Columns follow the sound, so every frame is read one by one (slower).')
+      if (colsVary && useScan) plan.notes.push('The grid changes from frame to frame (columns following the sound or a grid text), so every frame is read one by one (slower).')
       for (let i = 0; i < total; i++) todo.push(i)
       for (const r of readers) lanes.push(runLane(r))
     }

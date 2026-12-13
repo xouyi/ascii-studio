@@ -5,7 +5,8 @@
 
 import { cleanName } from './userPresets'
 import { DEFAULT_SETTINGS, sanitizeSettings, type Settings } from './settings'
-import type { TextOverlay } from './textOverlay'
+import { animState, combineAnim, type TextOverlay } from './textOverlay'
+import { MAX_TEXT_LENGTH, MAX_TEXT_LINES, TEXT_ANIMS, TEXT_DEFAULTS, TEXT_FONTS, TEXT_RANGES, TEXT_STYLE_KEYS, type TextFields } from './textStyle'
 import { INTENSITY_DEFAULT, INTENSITY_MAX, INTENSITY_MIN, MAX_ID_LENGTH, MAX_RULES, newId, sanitizeRule, type ReactiveRule } from './audio/types'
 
 export type RegionKind = 'look' | 'fx' | 'text'
@@ -37,19 +38,13 @@ export interface FxRegion extends RegionBase {
   fx: FxSettings
 }
 
-/** A caption written into the grid: 1-3 lines, `x` / `y` = centre of the block in percent of the grid. The fades are a typewriter. */
-export interface TextRegion extends RegionBase {
-  text: string
-  x: number
-  y: number
-  /** `#rrggbb` */
-  color: string
-}
+/**
+ * A text on the picture: `mode` 'overlay' = real text drawn over the finished picture (style fields, the fades animate it),
+ * 'grid' = characters written into the ASCII cells (only text, x, y, color; the fades are a typewriter).
+ */
+export interface TextRegion extends RegionBase, TextFields {}
 
 export const MAX_REGIONS = 24
-export const MAX_TEXT_LENGTH = 120
-export const MAX_TEXT_LINES = 3
-export const TEXT_COLOR = '#ffffff'
 export const MIN_REGION_LENGTH = 0.2
 export const DEFAULT_REGION_LENGTH = 5
 export const TEXT_REGION_LENGTH = 3
@@ -96,12 +91,25 @@ export function activeRegion<T extends RegionBase>(regions: readonly T[], t: num
   return null
 }
 
-/** The text on the grid at t (none, or the one active region's text with the typewriter count its weight gives). */
+/** The text at t (none, or the one active region's text with its animation state; a grid text's typewriter count comes from its weight). */
 export function overlaysAt(regions: readonly TextRegion[], t: number, timelineEnd?: number): TextOverlay[] {
+  if (timelineEnd !== undefined && t >= timelineEnd) t = timelineEnd - 1e-6 // the very end still counts as inside
   const a = activeRegion(regions, t, timelineEnd)
-  if (!a) return []
-  const { text, x, y, color } = a.region
-  return [{ text, x, y, color, shown: Math.ceil(a.weight * [...text].length) }]
+  // An overlay text with no animation is there the whole region, even at the instant a fade-in would still have weight 0.
+  const r = a?.region ?? regions.find((x) => x.mode === 'overlay' && x.enabled && t >= x.start && t < regionEnd(x, timelineEnd))
+  if (!r) return []
+  const chars = [...r.text].length
+  if (r.mode === 'grid') return [{ ...pick(r), shown: Math.ceil(a!.weight * chars), alpha: 1, rise: 0 }]
+  const end = regionEnd(r, timelineEnd)
+  const pIn = r.fadeIn > 0 ? (t - r.start) / r.fadeIn : 1
+  const pOut = r.fadeOut > 0 ? (end - t) / r.fadeOut : 1
+  const { alpha, shown, rise } = combineAnim(animState(r.animIn, pIn, chars), animState(r.animOut, pOut, chars))
+  return [{ ...pick(r), shown, alpha, rise }]
+}
+
+/** The text fields of a region (no timing, no id). */
+function pick(r: TextFields): TextFields {
+  return { mode: r.mode, text: r.text, x: r.x, y: r.y, ...Object.fromEntries(TEXT_STYLE_KEYS.map((k) => [k, r[k]])) } as TextFields
 }
 
 const HEX = /^#[0-9a-f]{6}$/i
@@ -323,10 +331,46 @@ export function cleanText(v: unknown): string {
   return [...s.split('\n').slice(0, MAX_TEXT_LINES).join('\n')].slice(0, MAX_TEXT_LENGTH).join('')
 }
 
-export const sanitizeTextRegions = (v: unknown): TextRegion[] =>
-  sanitizeRegions<TextRegion>(v, 'tr', (raw) => ({
+const hexOr = (v: unknown, def: string) => (typeof v === 'string' && HEX.test(v) ? v.toLowerCase() : def)
+const oneOf = <T extends string>(v: unknown, list: readonly T[], def: T): T => (list.includes(v as T) ? (v as T) : def)
+
+/** The text fields of one region from untrusted data: out-of-range numbers clamp, unknown choices fall back; no `mode` = an old region = 'grid'. */
+export function sanitizeTextFields(raw: Record<string, unknown>): TextFields {
+  const d = TEXT_DEFAULTS
+  const num = (k: keyof typeof TEXT_RANGES) => clampNum(raw[k], TEXT_RANGES[k][0], TEXT_RANGES[k][1], d[k])
+  const anims = TEXT_ANIMS.map((a) => a.value)
+  return {
+    mode: raw.mode === 'overlay' ? 'overlay' : 'grid',
     text: cleanText(raw.text),
-    x: clampNum(raw.x, 0, 100, 50),
-    y: clampNum(raw.y, 0, 100, 85),
-    color: typeof raw.color === 'string' && HEX.test(raw.color) ? raw.color.toLowerCase() : TEXT_COLOR,
-  }))
+    x: num('x'),
+    y: num('y'),
+    color: hexOr(raw.color, d.color),
+    font: oneOf(raw.font, TEXT_FONTS.map((f) => f.id), d.font),
+    size: num('size'),
+    bold: raw.bold === true,
+    italic: raw.italic === true,
+    upper: raw.upper === true,
+    align: oneOf(raw.align, ['left', 'center', 'right'], d.align),
+    opacity: num('opacity'),
+    spacing: num('spacing'),
+    lineHeight: num('lineHeight'),
+    outlineColor: hexOr(raw.outlineColor, d.outlineColor),
+    outlineWidth: num('outlineWidth'),
+    shadowColor: hexOr(raw.shadowColor, d.shadowColor),
+    shadowBlur: num('shadowBlur'),
+    shadowOffset: num('shadowOffset'),
+    boxOn: raw.boxOn === true,
+    boxColor: hexOr(raw.boxColor, d.boxColor),
+    boxOpacity: num('boxOpacity'),
+    boxPad: num('boxPad'),
+    boxRadius: num('boxRadius'),
+    rotation: num('rotation'),
+    animIn: oneOf(raw.animIn, anims, d.animIn),
+    animOut: oneOf(raw.animOut, anims, d.animOut),
+  }
+}
+
+export const sanitizeTextRegions = (v: unknown): TextRegion[] => sanitizeRegions<TextRegion>(v, 'tr', sanitizeTextFields)
+
+/** A new text region (overlay mode, the defaults) with the given timing. */
+export const newTextRegion = (base: RegionBase): TextRegion => ({ ...base, ...TEXT_DEFAULTS })

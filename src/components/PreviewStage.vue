@@ -21,6 +21,7 @@ import {
   type Rect,
 } from '../ascii/edit'
 import SizeSelect from './SizeSelect.vue'
+import TextBox from './TextBox.vue'
 import { presetOf } from '../ascii/frames'
 import { CameraRecorder, canRecordCamera, snapshot, stamp, type RecorderStop, type RecordSource } from '../ascii/cameraCapture'
 import { savePhoto } from '../composables/useProjects'
@@ -36,7 +37,7 @@ import { baseName, downloadBlob } from '../ascii/export'
 import { qrActive } from '../composables/useQr'
 import { AudioPlayer } from '../ascii/audio/player'
 import {
-  audioSpec, clipPcm, loopRange, originalPcm, previewSettings, playhead, previewMuted, previewVolume, shapedEnvelopes, timelineDuration, transport, transportHandlers,
+  audioSpec, clipPcm, editingTextRegion, effectiveRegionEnd, loopRange, originalPcm, previewSettings, playhead, previewMuted, previewVolume, shapedEnvelopes, timelineDuration, transport, transportHandlers,
 } from '../composables/useAudioTimeline'
 
 /** `source` is what is shown (cropped and trimmed); `base` is the file as loaded, which the edit controls work on. */
@@ -209,6 +210,13 @@ function applyCrop() {
 function cancelCrop() {
   cropMode.value = false
 }
+/** The overlay text being edited while the playhead is inside it: its box shows on the preview (never in full screen, compare, crop or an export). */
+const textBoxRegion = computed(() => {
+  const r = editingTextRegion.value
+  const t = transport.time.value
+  const shown = !fullscreen.value && !showOriginal.value && !cropMode.value && !locked.value && !qrActive.value && frame.value.w > 0
+  return r && r.mode === 'overlay' && shown && t >= r.start && t <= effectiveRegionEnd(r) ? r : null
+})
 const pct = (v: number) => `${v * 100}%`
 const rectStyle = computed(() => ({ left: pct(draft.value.x), top: pct(draft.value.y), width: pct(draft.value.w), height: pct(draft.value.h) }))
 function handleStyle(h: CropHandle) {
@@ -926,6 +934,7 @@ function fmt(t: number): string {
           <span class="size-2.5 rounded-xs border border-background bg-primary group-focus-visible:ring-2 group-focus-visible:ring-ring" />
         </button>
       </div>
+      <TextBox v-if="textBoxRegion" :region="textBoxRegion" :w="frame.w" :h="frame.h" />
       <div v-if="!fullscreen" class="pointer-events-none absolute inset-0 m-auto rounded-xl border border-border" :style="{ width: `${frame.w}px`, height: `${frame.h}px` }" aria-hidden="true" />
       <div class="pointer-events-none absolute inset-0 bg-foreground/25 transition-opacity duration-150 motion-reduce:hidden" :class="flash ? 'opacity-100' : 'opacity-0'" aria-hidden="true" />
     </div>

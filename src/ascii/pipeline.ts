@@ -36,7 +36,10 @@ export function buildOptions(s: Settings, source?: { width: number; height: numb
   const rgbSplit = s.rgbSplit ?? 0
   const glowSpread = s.glowSpread ?? 0
   const finish = finishOptions(s)
-  const texts = s.texts?.length ? s.texts : undefined
+  // Grid texts are written into the cells; overlay texts are drawn on the finished picture (render option `overlays`).
+  const gridTexts = s.texts?.filter((t) => t.mode === 'grid')
+  const texts = gridTexts?.length ? gridTexts : undefined
+  const overlays = s.texts?.filter((t) => t.mode === 'overlay')
   const textFrom = ramp.length
   return {
     convert: {
@@ -74,6 +77,7 @@ export function buildOptions(s: Settings, source?: { width: number; height: numb
       ...(glowSpread > 0 ? { glowSpread } : {}),
       ...(colorFx && !monoFx ? { hue, flash, invertFlash } : {}),
       ...(zoom > 0 || shake > 0 || rgbSplit > 0 ? { fx: { zoom, shake, rgbSplit, shakeTime: s.fxTime ?? 0 } } : {}),
+      ...(overlays?.length ? { overlays } : {}),
       ...(finish ? { finish } : {}),
     },
   }

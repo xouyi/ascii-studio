@@ -7,9 +7,10 @@ import {
   type AudioClipSpec, type AudioSpec, type Envelopes, type ModulationLayer, type OriginalSpec, type Pcm, type ReactiveRule, type TrimAnchors,
 } from '../ascii/audio'
 import {
-  DEFAULT_REGION_LENGTH, MAX_REGIONS, MIN_REGION_LENGTH, REGION_LOOK_KEYS, TEXT_REGION_LENGTH, activeRegion, cleanText, fitFades, lookAt, overlaysAt, placeRegion, regionEnd,
+  DEFAULT_REGION_LENGTH, MAX_REGIONS, MIN_REGION_LENGTH, REGION_LOOK_KEYS, TEXT_REGION_LENGTH, activeRegion, fitFades, lookAt, newTextRegion, overlaysAt, placeRegion, regionEnd, sanitizeTextFields,
   type FxRegion, type FxSettings, type LookRegion, type RegionBase, type RegionKind, type TextRegion,
 } from '../ascii/regions'
+import type { TextFields } from '../ascii/textStyle'
 import { sanitizeSettings } from '../ascii/settings'
 import { MIN_LOOP } from '../ascii/loopRange'
 import { cleanName } from '../ascii/userPresets'
@@ -534,6 +535,8 @@ type AnyRegion = LookRegion | FxRegion | TextRegion
 function regionList(kind: RegionKind): AnyRegion[] {
   return kind === 'look' ? audioSpec.lookRegions : kind === 'fx' ? audioSpec.fxRegions : audioSpec.textRegions
 }
+/** Fade in / out (s) of a new text: the default animation needs a length. */
+const TEXT_FADE = 0.3
 const ID_PREFIX: Record<RegionKind, string> = { look: 'lr', fx: 'fr', text: 'tr' }
 function findRegion(kind: RegionKind, id: string): AnyRegion | undefined {
   return regionList(kind).find((r) => r.id === id)
@@ -636,25 +639,23 @@ export function addRegion(kind: RegionKind, at: number = transport.time.value): 
   if (!span) return null
   const id = newId(ID_PREFIX[kind], takenRegionIds())
   const base: RegionBase = { id, name: '', start: span.start, end: span.end, fadeIn: 0, fadeOut: 0, enabled: true, toEnd: atEnd(span.end) }
+  if (kind === 'text') base.fadeIn = base.fadeOut = TEXT_FADE
   fitFades(base)
   touched()
   if (kind === 'look') {
     return insertSorted('look', { ...base, look: sanitizeSettings(baseLook.value) } satisfies LookRegion) ? id : null
   }
-  if (kind === 'text') insertSorted('text', { ...base, text: 'Text', x: 50, y: 85, color: '#ffffff' } satisfies TextRegion)
+  if (kind === 'text') insertSorted('text', newTextRegion(base))
   else insertSorted('fx', { ...base, fx: clubFx() } satisfies FxRegion)
   return id
 }
 
-/** Text, position and colour of a text region (the text is cleaned like a saved one). */
-export function updateText(id: string, patch: Partial<Pick<TextRegion, 'text' | 'x' | 'y' | 'color'>>): void {
+/** Changes text fields of a text region (mode, text, position, style); everything is validated like a saved one. */
+export function updateText(id: string, patch: Partial<TextFields>): void {
   const r = audioSpec.textRegions.find((x) => x.id === id)
   if (!r) return
   touched()
-  if (patch.text !== undefined) r.text = cleanText(patch.text)
-  if (patch.x !== undefined && Number.isFinite(patch.x)) r.x = clamp(patch.x, 0, 100)
-  if (patch.y !== undefined && Number.isFinite(patch.y)) r.y = clamp(patch.y, 0, 100)
-  if (patch.color !== undefined && /^#[0-9a-f]{6}$/i.test(patch.color)) r.color = patch.color.toLowerCase()
+  Object.assign(r, sanitizeTextFields({ ...r, ...patch }))
 }
 
 /** The starting Audio FX of a region made with a button: the 'club' preset. */
@@ -755,6 +756,12 @@ export function updateRegion(kind: RegionKind, id: string, patch: Partial<Pick<R
   if (patch.fadeIn !== undefined) r.fadeIn = Number.isFinite(patch.fadeIn) ? Math.max(0, patch.fadeIn) : r.fadeIn
   if (patch.fadeOut !== undefined) r.fadeOut = Number.isFinite(patch.fadeOut) ? Math.max(0, patch.fadeOut) : r.fadeOut
   fitRegion(r)
+}
+
+/** Sets a region's length (s): end = start + length, within the free gap and the timeline. */
+export function setRegionLength(kind: RegionKind, id: string, length: number): void {
+  const r = findRegion(kind, id)
+  if (r && Number.isFinite(length)) updateRegion(kind, id, { end: r.start + length })
 }
 
 export function removeRegion(kind: RegionKind, id: string): void {
