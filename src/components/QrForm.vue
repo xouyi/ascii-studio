@@ -37,8 +37,8 @@ async function create() {
   if (!canCreate.value) return
   busy.value = true
   try {
-    const params: QrParams = { text: text.value, style: 'blocks', picture: picture.value }
-    const made = await createQr({ text: params.text, style: params.style, picture: params.picture?.blob ?? null, fontId: props.fontId })
+    const params: QrParams = { text: text.value, picture: picture.value }
+    const made = await createQr({ text: params.text, picture: params.picture?.blob ?? null, fontId: props.fontId })
     emit('created', made, params)
   } catch (e) {
     toast.error('The QR code could not be made.', { description: e instanceof Error ? e.message : undefined })

@@ -2,6 +2,7 @@
 
 import type { FrameSource } from './source'
 import type { DitherMode } from './settings'
+import { stampTexts, type TextOverlay } from './textOverlay'
 
 export const EMPTY_GLYPH = 0xffff
 
@@ -33,6 +34,8 @@ export interface ConvertOptions {
   dither: DitherMode
   /** Pixels with alpha below this become empty cells. */
   alphaThreshold?: number
+  /** Texts stamped into the grid after conversion; their characters have glyph indices from `base` (the ramp length before them). */
+  text?: { overlays: TextOverlay[]; base: number }
 }
 
 export interface AsciiFrame {
@@ -279,6 +282,7 @@ export class Converter {
       }
     }
     if (o.edge) this.applyEdges(fine ?? data, fine ? 2 : 1, o)
+    if (o.text) stampTexts(f, o.text.overlays, o.text.base)
     return f
   }
 

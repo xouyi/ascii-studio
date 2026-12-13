@@ -42,11 +42,6 @@ function weights(power: number): Int32Array {
   return t
 }
 
-/** Bytes of an I420 buffer for a w x h picture (chroma planes are rounded up for odd sizes). */
-export function i420Length(w: number, h: number): number {
-  return w * h + 2 * ((w + 1) >> 1) * ((h + 1) >> 1)
-}
-
 /** One pixel's luma (16.16 rounded) from a packed little-endian RGBA word. */
 const lumaOf = (px: number) => (Y_R * (px & 255) + Y_G * ((px >> 8) & 255) + Y_B * ((px >> 16) & 255) + 1081344 /* 16.5 * 65536 */) >> 16
 

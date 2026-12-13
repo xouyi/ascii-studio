@@ -7,6 +7,7 @@ import {
 import { Plus, Save, Trash2, WandSparkles } from '@lucide/vue'
 import { presetGroups, REACTIVE_PRESETS, suggestReactive } from '../ascii/audio/reactive'
 import { MAX_RULES } from '../ascii/audio/types'
+import { MAX_FX_PRESETS } from '../ascii/fxPresets'
 import { activeFx, addFxRegionHere, addRule, applyFxTo, applyReactivePreset, envelopes, hasAudio, removeRule, requestAnalysis, setReactive, updateRule } from '../composables/useAudioTimeline'
 import Meters from './reactive/Meters.vue'
 import RuleRow from './reactive/RuleRow.vue'
@@ -47,7 +48,6 @@ watch(dialogOpen, (v) => { if (v) dialogSeen.value = true })
 const dialogInitial = computed(() => (dialogOpen.value ? saved.suggestName() : ''))
 
 const SAVED = 'saved:'
-const MAX_FX_PRESETS = 40
 // Picker: shows the matching preset, or the placeholder for a custom / Auto-tuned rule set.
 const picked = computed({
   get: () => (savedMatch.value ? SAVED + savedMatch.value : (activePreset.value ?? '')),

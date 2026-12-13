@@ -1,17 +1,7 @@
 // Procedural still pictures for the "Picture sequence" demo: drawn on a canvas, handed out as real PNG files so the
 // demo goes through the normal file and sequence path. Deterministic, no assets, no sound.
 
-import { DEMO_HEIGHT as H, DEMO_WIDTH as W, drawDemoScene } from './demo'
-
-function rng(seed: number) {
-  let a = seed
-  return () => {
-    a = (a + 0x6d2b79f5) | 0
-    let t = Math.imul(a ^ (a >>> 15), 1 | a)
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
+import { DEMO_HEIGHT as H, DEMO_WIDTH as W, drawDemoScene, rng } from './demo'
 
 type Ctx = CanvasRenderingContext2D
 

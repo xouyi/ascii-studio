@@ -189,15 +189,23 @@ export interface RunOptions {
   watermark?: boolean
 }
 
-/** Records exactly one pass of the clip in real time (fallback when WebCodecs is missing). */
+const ALPHA_MIMES = VIDEO_MIMES.slice(0, 2) // VP9, VP8
+
+// There is no feature test for "the recording keeps the alpha channel": Chromium does, other browsers may drop it.
+export function canExportTransparentVideo(): boolean {
+  return typeof MediaRecorder !== 'undefined' && typeof HTMLCanvasElement !== 'undefined' && 'captureStream' in HTMLCanvasElement.prototype && ALPHA_MIMES.some((m) => MediaRecorder.isTypeSupported(m.mime))
+}
+
+/** Records exactly one pass of the clip in real time (fallback when WebCodecs is missing); `transparent`: WebM VP9/VP8 on a canvas that is never filled. */
 async function recordRealtime(
   source: FrameSource,
   s: Settings,
   scale: number,
   opts: RunOptions = {},
+  transparent = false,
 ): Promise<{ blob: Blob; ext: string; mime: string }> {
   s = { ...s }
-  const choice = pickVideoMime()
+  const choice = transparent ? (ALPHA_MIMES.find((m) => MediaRecorder.isTypeSupported(m.mime)) ?? null) : pickVideoMime()
   if (!choice) throw new Error('This browser does not support video recording.')
   if (!source.isAnimated) throw new Error('The source is not animated.')
   const canvas = document.createElement('canvas')
@@ -207,13 +215,13 @@ async function recordRealtime(
   const prevTime = source.time
   source.pause()
   await source.seek(0)
-  const at = (t: number) => stampFinishTime(opts.settingsAt ? opts.settingsAt(t) : s, t)
+  const at = (t: number) => ({ ...stampFinishTime(opts.settingsAt ? opts.settingsAt(t) : s, t), transparentBg: transparent }) // the renderer clears instead of filling when transparent
   const first = pipe.process(source, at(0), k)
-  const mark = opts.watermark ? makeWatermark(first.width, first.height, s.bgColor, false) : null
+  const mark = opts.watermark ? makeWatermark(first.width, first.height, s.bgColor, transparent) : null
   if (mark) drawWatermark(canvas.getContext('2d')!, mark)
 
   const stream = canvas.captureStream(30)
-  const rec = new MediaRecorder(stream, { mimeType: choice.mime, videoBitsPerSecond: 8_000_000 })
+  const rec = new MediaRecorder(stream, { mimeType: choice.mime, videoBitsPerSecond: transparent ? 25_000_000 : 8_000_000 })
   const chunks: Blob[] = []
   rec.ondataavailable = (e) => {
     if (e.data.size) chunks.push(e.data)
@@ -646,10 +654,9 @@ async function encodeVideo(
   const cores = navigator.hardwareConcurrency || 4
   // Pre-rendered once; blended into every frame (in the worker, or on the canvas for the main-thread renderer).
   const mark = opts.watermark ? makeWatermark(size.width, size.height, s.bgColor, false) : null
-  const pool = parallel ? workerRenderer(Math.max(2, Math.min(6, cores - 2))) : localRenderer()
-
-  // The muxer is its own chunk, fetched when the first video export starts.
+  // The muxer is its own chunk, fetched when the first video export starts (before the workers, so a failed fetch leaks none).
   const { ArrayBufferTarget, Muxer } = await import('mp4-muxer')
+  const pool = parallel ? workerRenderer(Math.max(2, Math.min(6, cores - 2))) : localRenderer()
   const target = new ArrayBufferTarget()
   const muxer = new Muxer({
     target,
@@ -683,7 +690,13 @@ async function encodeVideo(
       wake()
     },
   })
-  encoder.configure(picked.config)
+  try {
+    encoder.configure(picked.config)
+  } catch (e) {
+    pool.close()
+    encoder.close()
+    throw e
+  }
   encoder.ondequeue = wake
 
   const total = videoFrameCount(source.duration)
@@ -744,7 +757,7 @@ async function encodeVideo(
       const m = buildOptions(st.cols === s.cols ? st : { ...st, cols: s.cols }, source)
       made = {
         convert: { ...m.convert, charAspect: o.convert.charAspect, rampLength: o.convert.rampLength },
-        render: { ...m.render, transparentBg: false, ramp: o.render.ramp, fontFamily: o.render.fontFamily, fontSize: o.render.fontSize, bold: o.render.bold },
+        render: { ...m.render, transparentBg: false, ramp: m.render.text ? m.render.ramp : o.render.ramp, fontFamily: o.render.fontFamily, fontSize: o.render.fontSize, bold: o.render.bold },
       }
       lastLook = st
       lastOptions = made
@@ -1029,6 +1042,11 @@ export async function recordVideo(
   return { ...(await recordRealtime(source, s, scale, opts)), audio: false, notes: [] as string[], width: 0, height: 0, bitrate: 0 }
 }
 
+/** One real-time pass of the clip as WebM with an alpha channel (no sound; the file has no duration in its header). */
+export async function recordTransparentVideo(source: FrameSource, s: Settings, scale: number, opts: RunOptions = {}) {
+  return recordRealtime(source, s, scale, opts, true)
+}
+
 // -------------------------------------------------------------------- GIF
 
 export const GIF_MAX_FRAMES = 200
@@ -1116,9 +1134,8 @@ export async function exportGif(source: FrameSource, s: Settings, scale: number,
       if (transparent) {
         const palette = quantize(data, 255, { format: 'rgba4444', oneBitAlpha: true })
         const index = applyPalette(data, palette, 'rgba4444')
-        let ti = palette.findIndex((c) => c[3] === 0)
-        if (ti < 0) ti = 0
-        gif.writeFrame(index, width, height, { palette, delay: f.delay, transparent: true, transparentIndex: ti, dispose: 2 })
+        const ti = palette.findIndex((c) => c[3] === 0)
+        gif.writeFrame(index, width, height, { palette, delay: f.delay, transparent: ti >= 0, transparentIndex: ti, dispose: 2 })
       } else {
         const palette = quantize(data, 256)
         const index = applyPalette(data, palette)

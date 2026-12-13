@@ -54,7 +54,7 @@ export function oddGlyphs(ramp: readonly string[], family: string, bold: boolean
  */
 function rowRuns(frame: AsciiFrame, render: RenderOptions, odd: ReadonlySet<string>): Run[][] {
   const colors = cellColors(frame, render)
-  const uniform = render.colorMode === 'mono'
+  const uniform = render.colorMode === 'mono' && !render.text
   const mono = hexOf(render.monoColor)
   const rows: Run[][] = []
   for (let y = 0; y < frame.rows; y++) {
@@ -106,7 +106,7 @@ export function buildHtml(input: MarkupInput): string {
   const { frame, render, charAspect } = input
   const odd = input.odd ?? oddGlyphs(render.ramp, render.fontFamily, render.bold)
   const rows = rowRuns(frame, render, odd)
-  const mono = render.colorMode === 'mono'
+  const mono = render.colorMode === 'mono' && !render.text
   const bg = hexOf(render.bgColor)
   const fontCss = render.fontFamily.replace(/[<>]/g, '')
   const lines: string[] = []
@@ -132,7 +132,7 @@ export function buildHtml(input: MarkupInput): string {
   return (
     `<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n` +
     `<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${title}</title>\n` +
-    `<style>${css}</style>\n</head>\n<body>\n<pre>${lines.join('\n')}</pre>\n</body>\n</html>\n`
+    `<style>${css}</style>\n</head>\n<body>\n<pre>\n${lines.join('\n')}</pre>\n</body>\n</html>\n`
   )
 }
 
@@ -147,7 +147,7 @@ export function buildSvg(input: MarkupInput): string {
   const { frame, render, charAspect } = input
   const odd = input.odd ?? oddGlyphs(render.ramp, render.fontFamily, render.bold)
   const rows = rowRuns(frame, render, odd)
-  const mono = render.colorMode === 'mono'
+  const mono = render.colorMode === 'mono' && !render.text
   const size = render.fontSize
   const cw = charAspect * size
   const width = Math.max(1, Math.ceil(frame.cols * cw))

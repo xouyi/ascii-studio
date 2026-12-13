@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ElfInput } from '@xouyi/elfui'
+import { ElfButton, ElfInput } from '@xouyi/elfui'
 import type { RegionBase, RegionKind } from '../ascii/regions'
 import { audioSpec, effectiveRegionEnd, timelineDuration, updateRegion } from '../composables/useAudioTimeline'
 import SliderField from './SliderField.vue'
@@ -12,7 +12,7 @@ const props = defineProps<{ kind: RegionKind; region: RegionBase }>()
 const endNow = computed(() => (props.region.toEnd && timelineDuration.value <= 0 ? props.region.end : effectiveRegionEnd(props.region)))
 const length = computed(() => Math.max(0, endNow.value - props.region.start))
 const round2 = (v: number) => Math.round(v * 100) / 100
-const latest = (): RegionBase => (props.kind === 'look' ? audioSpec.lookRegions : audioSpec.fxRegions).find((r) => r.id === props.region.id) ?? props.region
+const latest = (): RegionBase => (props.kind === 'look' ? audioSpec.lookRegions : props.kind === 'fx' ? audioSpec.fxRegions : audioSpec.textRegions).find((r) => r.id === props.region.id) ?? props.region
 
 /** Applies a typed number; whatever was typed, the field then shows what is really used. */
 function onEdge(edge: 'start' | 'end', e: Event) {
@@ -24,6 +24,8 @@ function onEdge(edge: 'start' | 'end', e: Event) {
 const toEnd = computed({ get: () => props.region.toEnd, set: (v: boolean) => updateRegion(props.kind, props.region.id, { toEnd: v }) })
 const fadeIn = computed({ get: () => props.region.fadeIn, set: (v: number) => updateRegion(props.kind, props.region.id, { fadeIn: v }) })
 const fadeOut = computed({ get: () => props.region.fadeOut, set: (v: number) => updateRegion(props.kind, props.region.id, { fadeOut: v }) })
+/** One fade over the whole region: the base look turns into this one from its start to its end (a keyframe pair). */
+const ramp = () => updateRegion(props.kind, props.region.id, { fadeIn: length.value, fadeOut: 0 })
 </script>
 
 <template>
@@ -43,5 +45,6 @@ const fadeOut = computed({ get: () => props.region.fadeOut, set: (v: number) => 
       <SliderField v-model="fadeIn" label="Fade in" suffix="s" :decimals="1" :min="0" :max="length" :step="0.05" :default-value="0" />
       <SliderField v-model="fadeOut" label="Fade out" suffix="s" :decimals="1" :min="0" :max="length" :step="0.05" :default-value="0" />
     </div>
+    <ElfButton v-if="kind !== 'text'" variant="outline" size="sm" class="max-lg:h-10" :disabled="fadeIn >= length && fadeOut === 0" @click="ramp">Ramp over the whole region</ElfButton>
   </div>
 </template>

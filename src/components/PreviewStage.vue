@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, toRaw, watch } from 'vue'
-import { ElfButton, ElfImageCompare, ElfSlider, ElfToggle, ElfTooltip, ElfTooltipContent, ElfTooltipTrigger } from '@xouyi/elfui'
+import { ElfButton, ElfImageCompare, ElfSlider, ElfToggle, ElfToggleGroup, ElfToggleGroupItem, ElfTooltip, ElfTooltipContent, ElfTooltipTrigger } from '@xouyi/elfui'
 import { Camera, Crop, Maximize, Play, RotateCcw, Snowflake, SquareSplitHorizontal, Video, X } from '@lucide/vue'
 import {
   CROP_HANDLES,
@@ -22,7 +22,7 @@ import {
 } from '../ascii/edit'
 import SizeSelect from './SizeSelect.vue'
 import { presetOf } from '../ascii/frames'
-import { CameraRecorder, canRecordCamera, snapshot, stamp, type RecorderStop } from '../ascii/cameraCapture'
+import { CameraRecorder, canRecordCamera, snapshot, stamp, type RecorderStop, type RecordSource } from '../ascii/cameraCapture'
 import { savePhoto } from '../composables/useProjects'
 import { thumbnailOf } from '../ascii/projects'
 import { toast } from '@xouyi/elfui'
@@ -32,6 +32,7 @@ import type { Settings } from '../ascii/settings'
 import type { FrameSource } from '../ascii/source'
 import { isTyping, overlayOpen, takesArrows, takesLetters, takesSpace } from '../composables/keys'
 import { busy, downloadPng } from '../composables/useExport'
+import { baseName, downloadBlob } from '../ascii/export'
 import { qrActive } from '../composables/useQr'
 import { AudioPlayer } from '../ascii/audio/player'
 import {
@@ -320,6 +321,7 @@ function onShown(shown: PreviewShown) {
   if (frame.value.w !== shown.cssWidth || frame.value.h !== shown.cssHeight) frame.value = { w: shown.cssWidth, h: shown.cssHeight }
   frameSource.value = drawing
   emit('shown')
+  shownListeners.forEach((cb) => cb())
   const text = `${(drawing ?? props.source).width} x ${(drawing ?? props.source).height} px, ${shown.cols} x ${shown.rows} cells`
   if (text !== lastInfo) {
     lastInfo = text
@@ -365,7 +367,7 @@ function pushContent() {
 watch(audioSpec, pushContent, { deep: true })
 watch([originalPcm, clipPcm, timelineDuration], pushContent)
 // The look follows the sound: redraw when the rules or the analysis change while paused.
-watch(() => [audioSpec.reactive, audioSpec.lookRegions, audioSpec.fxRegions], requestRender, { deep: true })
+watch(() => [audioSpec.reactive, audioSpec.lookRegions, audioSpec.fxRegions, audioSpec.textRegions], requestRender, { deep: true })
 watch(shapedEnvelopes, requestRender)
 watch(audioBlocked, (blocked) => {
   if (blocked) player.stop()
@@ -623,6 +625,10 @@ const playLabel = computed(() => (props.source.live ? (playing.value ? 'Freeze' 
 const recMs = ref(0)
 const photoBusy = ref(false)
 const flash = ref(false)
+/** What Record captures: the camera picture, or the ASCII picture as shown. */
+const recMode = ref<'original' | 'ascii'>('original')
+let recAscii = false
+const shownListeners = new Set<() => void>()
 let recorder: CameraRecorder | null = null
 let recToken = 0
 let recStarting = false
@@ -679,7 +685,35 @@ async function startRecording() {
   try {
     // A frozen camera has no frames to record: recording unfreezes it.
     src.play()
-    const r = await CameraRecorder.start(src, { onAuto: (reason) => (recorder && token === recToken ? void stopRecording(reason) : (early = reason)) })
+    const canvas = canvasEl.value
+    const ascii = recMode.value === 'ascii'
+    if (ascii && (!canvas || !canvas.width || !canvas.height)) {
+      toast.error('There is no picture to record yet.')
+      return
+    }
+    const from: RecordSource = ascii
+      ? {
+          width: canvas!.width,
+          height: canvas!.height,
+          get playing() {
+            return src.playing
+          },
+          get notice() {
+            return src.notice
+          },
+          // H.264 has no alpha: a transparent look is recorded on its background colour.
+          draw: (ctx, dw, dh) => {
+            ctx.fillStyle = props.settings.bgColor
+            ctx.fillRect(0, 0, dw, dh)
+            ctx.drawImage(canvas!, 0, 0, dw, dh)
+          },
+          subscribe: (cb) => {
+            shownListeners.add(cb)
+            return () => shownListeners.delete(cb)
+          },
+        }
+      : src
+    const r = await CameraRecorder.start(from, { onAuto: (reason) => (recorder && token === recToken ? void stopRecording(reason) : (early = reason)) })
     if (!r) {
       canRecord.value = false
       toast.error('This browser cannot record video.')
@@ -690,6 +724,7 @@ async function startRecording() {
       return
     }
     recorder = r
+    recAscii = ascii
     recording.value = true
     recMs.value = 0
     recTick = window.setInterval(() => (recMs.value = recorder?.elapsedMs ?? 0), 250)
@@ -717,7 +752,10 @@ async function stopRecording(reason?: RecorderStop) {
       return
     }
     if (reason === 'limit') toast.info('Recording stopped at the 2 minute limit.')
-    emit('recorded', res.file)
+    if (recAscii) {
+      downloadBlob(res.file, `${baseName()}.mp4`)
+      toast.success('Video downloaded.')
+    } else emit('recorded', res.file)
   } catch (e) {
     if (token !== recToken) return
     console.error(e)
@@ -908,6 +946,10 @@ function fmt(t: number): string {
         Take photo
       </ElfButton>
       <template v-if="canRecord">
+        <ElfToggleGroup :model-value="recMode" type="single" variant="outline" size="sm" joined aria-label="Record" :disabled="recording" @update:model-value="(v) => (recMode = (v as typeof recMode) ?? recMode)">
+          <ElfToggleGroupItem value="original">Original</ElfToggleGroupItem>
+          <ElfToggleGroupItem value="ascii">ASCII</ElfToggleGroupItem>
+        </ElfToggleGroup>
         <ElfButton v-if="!recording" variant="outline" :disabled="busy !== null" @click="startRecording">
           <Video class="size-4" aria-hidden="true" />
           Record

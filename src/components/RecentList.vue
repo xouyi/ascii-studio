@@ -4,14 +4,15 @@ import {
   ElfAlertDialog, ElfAlertDialogAction, ElfAlertDialogCancel, ElfAlertDialogContent, ElfAlertDialogDescription, ElfAlertDialogFooter,
   ElfAlertDialogHeader, ElfAlertDialogTitle, ElfButton, ElfInput, ElfTooltip, ElfTooltipContent, ElfTooltipTrigger, toast,
 } from '@xouyi/elfui'
-import { Pencil, Search, Trash2, X } from '@lucide/vue'
+import { Download, FolderInput, Pencil, Search, Trash2, X } from '@lucide/vue'
 import { MAX_TITLE, projectTitle, type Project } from '../ascii/projects'
-import { currentProjectId, projects, removeProject, renameSaved } from '../composables/useProjects'
+import { downloadBlob } from '../ascii/export'
+import { currentProjectId, importProject, projects, projectToFile, removeProject, renameSaved } from '../composables/useProjects'
 
 const emit = defineEmits<{ open: [project: Project] }>()
 
 // Thumbnails are blobs; each gets one object URL that lives as long as that blob is shown.
-type Thumb = { blob: Blob; url: string }
+type Thumb = { at: number; url: string }
 const urls = shallowRef(new Map<string, Thumb>())
 watch(
   projects,
@@ -20,7 +21,7 @@ watch(
     for (const p of list) {
       if (!p.thumb) continue
       const had = urls.value.get(p.id)
-      next.set(p.id, had && had.blob === p.thumb ? had : { blob: p.thumb, url: URL.createObjectURL(p.thumb) })
+      next.set(p.id, had && had.at === p.updatedAt ? had : { at: p.updatedAt, url: URL.createObjectURL(p.thumb) })
     }
     for (const [id, old] of urls.value) if (next.get(id) !== old) URL.revokeObjectURL(old.url)
     urls.value = next
@@ -70,6 +71,28 @@ async function finishRename(p: Project, save: boolean) {
   }
 }
 
+async function saveFile(p: Project) {
+  try {
+    downloadBlob(await projectToFile(p.id), `${projectTitle(p).replace(/[\\/:*?"<>|]+/g, '_')}.asciiproj`)
+  } catch (e) {
+    toast.error('Could not save the project.', { description: e instanceof Error ? e.message : undefined })
+  }
+}
+
+const importInput = ref<HTMLInputElement | null>(null)
+async function onImport(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  try {
+    await importProject(file)
+    toast.success('Project imported.')
+  } catch (err) {
+    toast.error('Could not import the project.', { description: err instanceof Error ? err.message : undefined })
+  }
+}
+
 const doomed = ref<Project | null>(null)
 const confirmOpen = ref(false)
 function askRemove(p: Project) {
@@ -90,12 +113,23 @@ async function remove() {
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col gap-2">
-    <div class="relative">
+    <div class="flex items-center gap-1">
+    <div class="relative min-w-0 flex-1">
       <Search class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
       <ElfInput v-model="query" type="search" size="sm" placeholder="Search" aria-label="Search projects" class="px-8 [&::-webkit-search-cancel-button]:hidden" @keydown.esc.stop="query = ''" />
       <ElfButton v-if="query" variant="ghost" size="icon" class="absolute top-1/2 right-0.5 size-7 -translate-y-1/2" aria-label="Clear search" @click="query = ''">
         <X class="size-3.5" aria-hidden="true" />
       </ElfButton>
+    </div>
+    <ElfTooltip>
+      <ElfTooltipTrigger as-child>
+        <ElfButton variant="ghost" size="icon" class="size-8 shrink-0" aria-label="Import project" @click="importInput?.click()">
+          <FolderInput class="size-4" aria-hidden="true" />
+        </ElfButton>
+      </ElfTooltipTrigger>
+      <ElfTooltipContent>Import project</ElfTooltipContent>
+    </ElfTooltip>
+    <input ref="importInput" type="file" accept=".asciiproj,.zip" class="hidden" @change="onImport" />
     </div>
 
     <ul v-if="shown.length" class="-mx-1.5 grid min-h-0 flex-1 content-start gap-0.5 overflow-y-auto px-1.5 pb-1" aria-label="Recent projects">
@@ -138,6 +172,14 @@ async function remove() {
                 </ElfButton>
               </ElfTooltipTrigger>
               <ElfTooltipContent>Rename</ElfTooltipContent>
+            </ElfTooltip>
+            <ElfTooltip>
+              <ElfTooltipTrigger as-child>
+                <ElfButton variant="ghost" size="icon" class="size-6 max-lg:size-9" :aria-label="`Save ${projectTitle(p)} as file`" @click="saveFile(p)">
+                  <Download class="size-3" aria-hidden="true" />
+                </ElfButton>
+              </ElfTooltipTrigger>
+              <ElfTooltipContent>Save as file</ElfTooltipContent>
             </ElfTooltip>
             <ElfTooltip>
               <ElfTooltipTrigger as-child>

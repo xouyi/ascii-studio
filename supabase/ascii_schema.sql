@@ -123,6 +123,11 @@ begin
   if v_recent >= 300 then
     return;
   end if;
+  -- Daily cap as well: the minute cap alone still lets a script add 430,000 rows a day.
+  select count(*) into v_recent from ascii.visits where started_at > v_now - interval '1 day';
+  if v_recent >= 20000 then
+    return;
+  end if;
 
   if v_device is null or v_device not in ('desktop', 'mobile', 'tablet') then
     v_device := 'other';

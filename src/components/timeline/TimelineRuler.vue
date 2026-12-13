@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { clearLoopRange, loopRange, setLoopRange, transport } from '../../composables/useAudioTimeline'
+import { moveEdge, moveRange, MIN_LOOP, type TimeRange } from '../../ascii/loopRange'
+import { clearLoopRange, loopRange, setLoopRange, timelineDuration, transport } from '../../composables/useAudioTimeline'
+import { usePointerDrag, type DragBase } from './usePointerDrag'
 import { formatTime, fromRuler, snapValue, tickDecimals, tickSpacing, ticksInRange } from './timelineMath'
 
 // Time ticks for the visible part of the timeline, plus scrubbing: pointer down / drag seeks (once per frame),
-// arrow keys step (1/30 s, Shift 1 s); Shift+drag sets the loop range (a Shift+click clears it). Emits nothing; it talks to the transport directly.
+// arrow keys step (1/30 s, Shift 1 s); Shift+drag sets the loop range (a Shift+click clears it); its band has a handle on each end and drags whole. Emits nothing; it talks to the transport directly.
 // `duration` is the length of the whole source (the ruler shows all of it); `origin` / `kept` the trimmed part in it.
 const props = defineProps<{ pps: number; duration: number; width: number; visFrom: number; visTo: number; origin: number; kept: number; beats: number[] }>()
 
@@ -54,6 +56,44 @@ const loopBand = computed(() => {
   const r = loopRange.value
   return r ? { left: (props.origin + r.start) * props.pps, width: (r.end - r.start) * props.pps } : null
 })
+
+// Adjusting the range: an end handle moves that edge, the band moves it whole; Esc puts it back. Always computed from the range at the start.
+type LoopPart = 'start' | 'end' | 'body'
+interface LoopDrag extends DragBase {
+  part: LoopPart
+  orig: TimeRange
+}
+const { begin, move: dragMove, up: dragUp, cancel: dragCancel, lost: dragLost, active } = usePointerDrag<LoopDrag>({
+  apply: (d) => {
+    const max = timelineDuration.value
+    const r = d.part === 'body' ? moveRange(d.orig, timeAt(d.lastX) - timeAt(d.x0), max) : moveEdge(d.orig, d.part, loopTime(d.lastX, d.alt), max)
+    setLoopRange(r.start, r.end)
+  },
+  end: (d, revert) => {
+    if (revert) setLoopRange(d.orig.start, d.orig.end)
+  },
+  afterUp: (d) => {
+    if (!d.moved) transport.seek(timeAt(d.lastX))
+  },
+})
+function bandDown(e: PointerEvent) {
+  const r = loopRange.value
+  if (!r || e.shiftKey || active() || (e.pointerType === 'mouse' && e.button !== 0)) return // Shift+press falls through to a new range
+  const part = ((e.target as HTMLElement).dataset?.part as LoopPart | undefined) ?? 'body'
+  if (part !== 'body') (e.target as HTMLElement).focus({ preventScroll: true })
+  begin(e, e.currentTarget as HTMLElement, { part, orig: { ...r } })
+  e.preventDefault()
+  e.stopPropagation()
+}
+function handleKey(e: KeyboardEvent, part: 'start' | 'end') {
+  const dir = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0
+  const r = loopRange.value
+  if (!dir || !r) return
+  e.preventDefault()
+  e.stopPropagation()
+  const n = moveEdge(r, part, r[part] + dir * (e.shiftKey ? 1 : 1 / 30), timelineDuration.value)
+  setLoopRange(n.start, n.end)
+}
 
 let pid = -1
 let lastX = 0
@@ -156,7 +196,33 @@ onBeforeUnmount(() => {
     @lostpointercapture="end"
     @keydown="key"
   >
-    <div v-if="loopBand" class="pointer-events-none absolute inset-y-0 bg-primary/30" :style="{ left: `${loopBand.left}px`, width: `${loopBand.width}px` }" aria-hidden="true" />
+    <div
+      v-if="loopBand && loopRange"
+      class="absolute inset-y-0 z-10 cursor-grab bg-primary/30"
+      :style="{ left: `${loopBand.left}px`, width: `${loopBand.width}px` }"
+      @pointerdown="bandDown"
+      @pointermove="dragMove"
+      @pointerup="dragUp"
+      @pointercancel="dragCancel"
+      @lostpointercapture="dragLost"
+    >
+      <div
+        v-for="p in (['start', 'end'] as const)"
+        :key="p"
+        :data-part="p"
+        class="absolute inset-y-0 flex w-2 cursor-ew-resize items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-ring/60 [&>i]:focus-visible:bg-primary"
+        :class="p === 'start' ? '-left-1' : '-right-1'"
+        role="slider"
+        tabindex="0"
+        :aria-label="p === 'start' ? 'Loop start' : 'Loop end'"
+        :aria-valuenow="loopRange[p].toFixed(2)"
+        :aria-valuemin="p === 'start' ? 0 : (loopRange.start + MIN_LOOP).toFixed(2)"
+        :aria-valuemax="p === 'start' ? (loopRange.end - MIN_LOOP).toFixed(2) : timelineDuration.toFixed(2)"
+        @keydown="handleKey($event, p)"
+      >
+        <i class="pointer-events-none h-3/5 w-0.5 rounded-full bg-primary/80" aria-hidden="true" />
+      </div>
+    </div>
     <div v-for="x in beatXs" :key="`b${x}`" class="pointer-events-none absolute bottom-0 h-[5px] w-px bg-track-fx" :style="{ left: `${x}px` }" aria-hidden="true" />
     <template v-for="t in ticks" :key="t.x">
       <div class="absolute bottom-0 w-px" :class="t.major ? 'h-2.5 bg-muted-foreground/60' : 'h-1.5 bg-border'" :style="{ left: `${t.x}px` }" />

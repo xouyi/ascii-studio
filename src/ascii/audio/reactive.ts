@@ -120,40 +120,6 @@ export function shapeEnvelopes(env: Envelopes, spec: Pick<ReactiveSpec, 'sensiti
   }
 }
 
-/**
- * `settings` with every rule applied at time `t` (s): target += amount/100 * intensity/100 * envelope(band, t) * (max - min),
- * clamped to the target's range. Intensity (0..300 %, default 100) multiplies every rule's amount, except that it never
- * raises flash / invert flash above 100 % (it can still lower them). `cols` rules do not use that formula: they set
- * `fxCols` (see TARGET_RANGES and `reactiveCols`) and leave `cols` alone. The copy carries `fxTime = t` so shake moves
- * identically in the preview and in exports. `env` should come from shapeEnvelopes. Returns the SAME object when the spec is disabled,
- * has no rules, or `env` is null/empty, so a caller can test `result === settings` to skip work; otherwise a new
- * shallow copy (the input is never modified). Rules on one target add up before clamping.
- */
-export function modulate(settings: Settings, spec: ReactiveSpec, env: Envelopes | null, t: number): Settings {
-  if (!spec.enabled || spec.rules.length === 0 || !env || env.length === 0) return settings
-  const k = (typeof spec.intensity === 'number' && Number.isFinite(spec.intensity) ? Math.max(0, spec.intensity) : INTENSITY_DEFAULT) / 100
-  if (k === 0) return settings
-  const out: Settings = { ...settings, fxTime: t }
-  const delta: Partial<Record<RangeTarget, number>> = {}
-  let colsChange = 0
-  for (const r of spec.rules) {
-    if (r.target === 'cols') {
-      colsChange += (r.amount / 100) * k * envelopeAt(env, r.band, t)
-      continue
-    }
-    const range = TARGET_RANGES[r.target]
-    if (!range) continue
-    const kk = FLASH_TARGETS.includes(r.target) ? Math.min(k, 1) : k
-    delta[r.target] = (delta[r.target] ?? 0) + (r.amount / 100) * kk * envelopeAt(env, r.band, t) * (range[1] - range[0])
-  }
-  for (const key of Object.keys(delta) as RangeTarget[]) {
-    const [lo, hi] = TARGET_RANGES[key]
-    out[key] = Math.min(hi, Math.max(lo, settings[key] + delta[key]!))
-  }
-  applyCols(out, settings.cols, colsChange)
-  return out
-}
-
 /** Puts the effective column count on `out.fxCols` when the summed `cols` change moves it away from the base count. */
 function applyCols(out: Settings, base: number, change: number) {
   if (change === 0) return

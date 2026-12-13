@@ -4,6 +4,7 @@ import {
   deleteProject, listProjects, loadProjectAudio, loadProjectClips, saveProjectSequence, projectFile, saveProjectAudio, projectsAvailable, renameProject, requestPersistence, saveProject, thumbnailOf, updateProject,
   type Project, type ProjectKind,
 } from '../ascii/projects'
+import { exportProjectFile, importProjectFile } from '../ascii/projectFile'
 import type { AudioSpec } from '../ascii/audio/types'
 import type { EditSpec } from '../ascii/edit'
 import type { SequenceSpec } from '../ascii/sequenceTimeline'
@@ -25,20 +26,18 @@ export async function refreshProjects(): Promise<void> {
   }
 }
 
-/** Remembers a newly opened file. Returns false when it was not kept (too large, storage unavailable). */
-export async function trackFile(file: File, kind: ProjectKind, settings: Settings, edit?: EditSpec | null): Promise<boolean> {
-  currentProjectId.value = null
-  if (!projectsSupported) return false
+/** Remembers a newly opened file. Returns its project id, or null when it was not kept (too large, storage unavailable). The caller decides whether it is still the current one. */
+export async function trackFile(file: File, kind: ProjectKind, settings: Settings, edit?: EditSpec | null): Promise<string | null> {
+  if (!projectsSupported) return null
   try {
     const p = await saveProject(file, kind, settings, edit)
-    if (!p) return false
-    currentProjectId.value = p.id
+    if (!p) return null
     requestPersistence()
     await refreshProjects()
-    return true
+    return p.id
   } catch (e) {
     console.warn('The file could not be saved locally.', e)
-    return false
+    return null
   }
 }
 
@@ -156,6 +155,22 @@ export async function removeProject(id: string): Promise<void> {
 export async function renameSaved(id: string, title: string): Promise<void> {
   try {
     await renameProject(id, title)
+  } finally {
+    await refreshProjects()
+  }
+}
+
+/** The project as one .asciiproj file (a zip). */
+export function projectToFile(id: string): Promise<Blob> {
+  return exportProjectFile(id)
+}
+
+/** Adds the project of a .asciiproj file as a new project; throws an Error with the reason when it cannot. */
+export async function importProject(file: Blob): Promise<Project> {
+  try {
+    const p = await importProjectFile(file)
+    requestPersistence()
+    return p
   } finally {
     await refreshProjects()
   }

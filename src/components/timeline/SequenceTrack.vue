@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { ElfButton, ElfContextMenu, ElfContextMenuContent, ElfContextMenuItem, ElfContextMenuRadioGroup, ElfContextMenuRadioItem, ElfContextMenuSeparator, ElfContextMenuShortcut, ElfContextMenuSub, ElfContextMenuSubContent, ElfContextMenuSubTrigger, ElfContextMenuTrigger, ElfPopover, ElfPopoverContent, ElfPopoverTrigger, ElfSlider, ElfToggleGroup, ElfToggleGroupItem, ElfTooltip, ElfTooltipContent, ElfTooltipTrigger } from '@xouyi/elfui'
 import { ArrowLeftRight, Blend, Image as ImageIcon, Film, Moon } from '@lucide/vue'
 import { MAX_IMAGE_LENGTH, MAX_TRANSITION, MIN_CLIP_LENGTH, MIN_IMAGE_LENGTH, MIN_TRANSITION, SEQ_MOTIONS, TRANSITION_KINDS, type SeqMotion, type TransitionKind } from '../../ascii/sequenceTimeline'
@@ -7,7 +7,8 @@ import { fitLengthOf, canSpreadFrom } from './sequenceFit'
 import { sequenceActions, sequenceState, type SeqClipView } from '../../composables/useSequence'
 import { requestThumbs } from './clipThumbs'
 import ThumbStrip from './ThumbStrip.vue'
-import { clearSnapGuide, guideFor } from './snapGuide'
+import { guideFor } from './snapGuide'
+import { SNAP_PX, START_PX, usePointerDrag, type DragBase } from './usePointerDrag'
 import { formatTime, snapValue } from './timelineMath'
 
 // The picture track of a sequence: one block per clip (name, kind), a small button on every boundary for its transition.
@@ -30,16 +31,9 @@ const transitions = sequenceState.transitions
 const LABEL: Record<TransitionKind, string> = { cut: 'Cut', crossfade: 'Crossfade', fade: 'Fade' }
 
 type Mode = 'right' | 'left' | 'move'
-interface Drag {
+interface Drag extends DragBase {
   mode: Mode
   clip: SeqClipView
-  pid: number
-  el: HTMLElement
-  x0: number
-  lastX: number
-  moved: boolean
-  /** Alt held: no snapping. */
-  alt: boolean
   /** Where the whole sequence ended at the press (s). */
   end0: number
   /** 'move': the pointer's time at the press, and the block's index in the list. */
@@ -55,15 +49,11 @@ interface Preview {
   length?: number
   trim?: { start: number; end: number }
 }
-let drag: Drag | null = null
-let raf = 0
 /** The clip whose edge is being dragged (shows its length). */
 const dragging = ref<string | null>(null)
 const preview = ref<Preview | null>(null)
 /** A block being moved: how far it follows the pointer and where it would land (index among the other clips). */
 const reorder = ref<{ id: string; dx: number; index: number } | null>(null)
-const START_PX = 3
-const SNAP_PX = 8
 const MOVE_PX = 4
 
 /** Preview frames per clip (made on the side from the clip's file; empty until they arrive). */
@@ -107,12 +97,6 @@ function slot(d: Drag, dx: number): number {
 }
 function apply(d: Drag) {
   const dx = d.lastX - d.x0
-  if (!d.moved && Math.abs(dx) < (d.mode === 'move' ? MOVE_PX : START_PX)) return
-  if (!d.moved) {
-    d.moved = true
-    if (d.mode !== 'move') dragging.value = d.clip.id
-    emit('drag', true)
-  }
   const c = d.clip
   if (d.mode === 'move') {
     reorder.value = { id: c.id, dx, index: slot(d, dx) }
@@ -150,22 +134,15 @@ function apply(d: Drag) {
   }
   guideFor([own0 + used, end0 + used], tg)
 }
-/** Ends the drag; the move or the previewed edge is applied (once) only when `commit` is set. */
-function finish(commit = false) {
-  const d = drag
-  if (!d) return
-  drag = null
-  clearSnapGuide()
-  if (raf) cancelAnimationFrame(raf)
-  raf = 0
-  window.removeEventListener('keydown', onEsc, true)
+/** Ends the drag; the move or the previewed edge is applied (once) only when it was not reverted. */
+function end(d: Drag, revert: boolean) {
   const r = reorder.value
   const p = preview.value
   dragging.value = null
   reorder.value = null
   preview.value = null
   if (d.moved) emit('drag', false)
-  if (!commit) return
+  if (revert) return
   if (d.mode === 'move') {
     if (r && r.index !== d.from) sequenceActions.moveTo(r.id, r.index)
   } else if (p) {
@@ -173,30 +150,20 @@ function finish(commit = false) {
     else if (p.trim) sequenceActions.setTrim(p.id, p.trim.start, p.trim.end)
   }
 }
-function onEsc(e: KeyboardEvent) {
-  if (e.key !== 'Escape' || !drag) return
-  e.preventDefault()
-  e.stopPropagation()
-  const d = drag
-  finish()
-  release(d)
-}
-function release(d: Drag) {
-  try {
-    if (d.el.hasPointerCapture?.(d.pid)) d.el.releasePointerCapture(d.pid)
-  } catch {
-    /* already released */
-  }
-}
+// A lost capture discards the drag (the others keep it); the block carries move / up / cancel for every drag (events from a captured handle bubble up to it).
+const { begin: pointerBegin, move, up, cancel, lost, active } = usePointerDrag<Drag>({
+  apply,
+  start: (d) => {
+    if (d.mode !== 'move') dragging.value = d.clip.id
+    emit('drag', true)
+  },
+  end,
+  threshold: (d) => (d.mode === 'move' ? MOVE_PX : START_PX),
+  discardOnLost: true,
+})
 function begin(e: PointerEvent, c: SeqClipView, mode: Mode, el: HTMLElement) {
-  try {
-    el.setPointerCapture(e.pointerId)
-  } catch {
-    /* pointer already gone */
-  }
   const left = el.getBoundingClientRect().left
-  drag = { mode, clip: c, pid: e.pointerId, el, x0: e.clientX, lastX: e.clientX, moved: false, alt: e.altKey, end0: clips.value.reduce((m, x) => Math.max(m, x.start + x.length), 0), t0: c.start + (e.clientX - left) / props.pps, from: clips.value.findIndex((x) => x.id === c.id) }
-  window.addEventListener('keydown', onEsc, true)
+  pointerBegin(e, el, { mode, clip: c, end0: clips.value.reduce((m, x) => Math.max(m, x.start + x.length), 0), t0: c.start + (e.clientX - left) / props.pps, from: clips.value.findIndex((x) => x.id === c.id) })
 }
 const modifier = (e: PointerEvent) => e.shiftKey || e.ctrlKey || e.metaKey
 /** A press on a handle: the edge drag. */
@@ -207,7 +174,7 @@ function down(e: PointerEvent, c: SeqClipView, mode: 'left' | 'right') {
     return
   }
   emit('select', c.id, false)
-  if (drag || props.locked || (e.pointerType === 'mouse' && e.button !== 0)) return
+  if (active() || props.locked || (e.pointerType === 'mouse' && e.button !== 0)) return
   begin(e, c, mode, e.currentTarget as HTMLElement)
   e.preventDefault()
   e.stopPropagation()
@@ -219,44 +186,9 @@ function bodyDown(e: PointerEvent, c: SeqClipView) {
     return
   }
   emit('select', c.id, false)
-  if (drag || props.locked || e.pointerType === 'touch' || (e.pointerType === 'mouse' && e.button !== 0)) return
+  if (active() || props.locked || e.pointerType === 'touch' || (e.pointerType === 'mouse' && e.button !== 0)) return
   begin(e, c, 'move', e.currentTarget as HTMLElement)
 }
-// The block carries the move / up handlers for every drag (events from a captured handle bubble up to it).
-function move(e: PointerEvent) {
-  const d = drag
-  if (!d || e.pointerId !== d.pid) return
-  d.lastX = e.clientX
-  d.alt = e.altKey
-  if (!raf) {
-    raf = requestAnimationFrame(() => {
-      raf = 0
-      if (drag) apply(drag)
-    })
-  }
-}
-function up(e: PointerEvent) {
-  const d = drag
-  if (!d || e.pointerId !== d.pid) return
-  d.lastX = e.clientX
-  d.alt = e.altKey
-  if (raf) cancelAnimationFrame(raf)
-  raf = 0
-  // A cancelled pointer (pointercancel) must not move anything.
-  if (e.type === 'pointercancel') {
-    finish()
-    release(d)
-    return
-  }
-  apply(d)
-  finish(true)
-  release(d)
-}
-function lost(e: PointerEvent) {
-  if (drag && e.pointerId === drag.pid) finish()
-}
-onBeforeUnmount(() => finish())
-
 const blockStyle = (c: SeqClipView) => {
   const r = reorder.value
   const base = { left: `${startOf(c) * props.pps}px`, width: `${width(c)}px`, height: `${props.height - 8}px` }
@@ -314,7 +246,7 @@ const hasTransitions = computed(() => transitions.value.length > 0)
       @pointerdown="bodyDown($event, c)"
       @pointermove="move"
       @pointerup="up"
-      @pointercancel="up"
+      @pointercancel="cancel"
       @lostpointercapture="lost"
       @keydown.enter.prevent="emit('select', c.id, false)"
       @contextmenu="onMenu(c)"

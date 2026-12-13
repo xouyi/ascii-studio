@@ -49,10 +49,6 @@ export class PreviewRenderer {
     }
   }
 
-  get usesWorker(): boolean {
-    return this.worker !== null
-  }
-
   private dropWorker() {
     this.worker?.terminate()
     this.worker = null

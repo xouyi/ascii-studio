@@ -3,10 +3,12 @@
 // Import note: audio/types.ts imports this file (to sanitise AudioSpec) and this file imports audio/types.ts. Every use
 // of the other module's exports is INSIDE a function (never at module top level), so the cycle is harmless.
 
+import { cleanName } from './userPresets'
 import { DEFAULT_SETTINGS, sanitizeSettings, type Settings } from './settings'
+import type { TextOverlay } from './textOverlay'
 import { INTENSITY_DEFAULT, INTENSITY_MAX, INTENSITY_MIN, MAX_ID_LENGTH, MAX_RULES, newId, sanitizeRule, type ReactiveRule } from './audio/types'
 
-export type RegionKind = 'look' | 'fx'
+export type RegionKind = 'look' | 'fx' | 'text'
 
 export interface RegionBase {
   id: string
@@ -35,9 +37,22 @@ export interface FxRegion extends RegionBase {
   fx: FxSettings
 }
 
+/** A caption written into the grid: 1-3 lines, `x` / `y` = centre of the block in percent of the grid. The fades are a typewriter. */
+export interface TextRegion extends RegionBase {
+  text: string
+  x: number
+  y: number
+  /** `#rrggbb` */
+  color: string
+}
+
 export const MAX_REGIONS = 24
+export const MAX_TEXT_LENGTH = 120
+export const MAX_TEXT_LINES = 3
+export const TEXT_COLOR = '#ffffff'
 export const MIN_REGION_LENGTH = 0.2
 export const DEFAULT_REGION_LENGTH = 5
+export const TEXT_REGION_LENGTH = 3
 export const MAX_REGION_NAME = 40
 /** Latest time (s) a region may reach (same bound as clip starts). */
 export const MAX_REGION_TIME = 36000
@@ -60,6 +75,7 @@ export function regionEnd(r: { end: number; toEnd?: boolean }, timelineEnd?: num
 
 /** 0..1 weight of a region at t (0 outside [start, end) or when disabled): ramps up over fadeIn, down over fadeOut. `timelineEnd` is the timeline's length (for `toEnd` regions). */
 export function regionWeight(r: RegionBase, t: number, timelineEnd?: number): number {
+  if (timelineEnd !== undefined && t >= timelineEnd) t = timelineEnd - 1e-6 // the very end still counts as inside
   const end = regionEnd(r, timelineEnd)
   if (!r.enabled || !(t >= r.start) || !(t < end)) return 0
   let w = 1
@@ -70,6 +86,7 @@ export function regionWeight(r: RegionBase, t: number, timelineEnd?: number): nu
 
 /** The enabled region of a (sorted, non-overlapping) list that is active at t, with its weight; null when none has weight > 0. */
 export function activeRegion<T extends RegionBase>(regions: readonly T[], t: number, timelineEnd?: number): { region: T; weight: number } | null {
+  if (timelineEnd !== undefined && t >= timelineEnd) t = timelineEnd - 1e-6 // the very end still counts as inside
   for (let i = 0; i < regions.length; i++) {
     const r = regions[i]!
     if (!r.enabled || !(t >= r.start) || !(t < regionEnd(r, timelineEnd))) continue
@@ -77,6 +94,14 @@ export function activeRegion<T extends RegionBase>(regions: readonly T[], t: num
     if (w > 0) return { region: r, weight: w }
   }
   return null
+}
+
+/** The text on the grid at t (none, or the one active region's text with the typewriter count its weight gives). */
+export function overlaysAt(regions: readonly TextRegion[], t: number, timelineEnd?: number): TextOverlay[] {
+  const a = activeRegion(regions, t, timelineEnd)
+  if (!a) return []
+  const { text, x, y, color } = a.region
+  return [{ text, x, y, color, shown: Math.ceil(a.weight * [...text].length) }]
 }
 
 const HEX = /^#[0-9a-f]{6}$/i
@@ -212,10 +237,6 @@ function clampNum(v: unknown, min: number, max: number, def: number): number {
   return typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : def
 }
 
-export function cleanRegionName(v: unknown): string {
-  return typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, MAX_REGION_NAME) : ''
-}
-
 /** The shared fields of one region, or null when start / end are not numbers. `id` is made unique by the caller. */
 function sanitizeBase(v: unknown): (RegionBase & { raw: Record<string, unknown> }) | null {
   if (!isObj(v)) return null
@@ -224,7 +245,7 @@ function sanitizeBase(v: unknown): (RegionBase & { raw: Record<string, unknown> 
   const end = Math.min(MAX_REGION_TIME + MIN_REGION_LENGTH, Math.max(start + MIN_REGION_LENGTH, v.end))
   const r = {
     id: typeof v.id === 'string' ? v.id.slice(0, MAX_ID_LENGTH) : '',
-    name: cleanRegionName(v.name),
+    name: cleanName(v.name),
     start,
     end,
     fadeIn: clampNum(v.fadeIn, 0, end - start, 0),
@@ -255,18 +276,21 @@ function arrange<T extends RegionBase>(list: T[], prefix: string): T[] {
   return out
 }
 
-export function sanitizeLookRegions(v: unknown): LookRegion[] {
+/** The regions of one kind from untrusted data: `extra` reads the kind's own fields from the raw object. */
+function sanitizeRegions<T extends RegionBase>(v: unknown, prefix: string, extra: (raw: Record<string, unknown>) => Omit<T, keyof RegionBase>): T[] {
   if (!Array.isArray(v)) return []
-  const list: LookRegion[] = []
+  const list: T[] = []
   for (const x of v) {
     if (list.length >= MAX_REGIONS) break
     const b = sanitizeBase(x)
     if (!b) continue
     const { raw, ...base } = b
-    list.push({ ...base, look: sanitizeSettings(raw.look) })
+    list.push({ ...base, ...extra(raw) } as T)
   }
-  return arrange(list, 'lr')
+  return arrange(list, prefix)
 }
+
+export const sanitizeLookRegions = (v: unknown): LookRegion[] => sanitizeRegions<LookRegion>(v, 'lr', (raw) => ({ look: sanitizeSettings(raw.look) }))
 
 /** Sound-reactive numbers and rules of a region (or a preset): clamped, rules unique and capped. */
 export function sanitizeFx(v: unknown): FxSettings {
@@ -291,15 +315,18 @@ export function sanitizeFx(v: unknown): FxSettings {
   }
 }
 
-export function sanitizeFxRegions(v: unknown): FxRegion[] {
-  if (!Array.isArray(v)) return []
-  const list: FxRegion[] = []
-  for (const x of v) {
-    if (list.length >= MAX_REGIONS) break
-    const b = sanitizeBase(x)
-    if (!b) continue
-    const { raw, ...base } = b
-    list.push({ ...base, fx: sanitizeFx(raw.fx) })
-  }
-  return arrange(list, 'fr')
+export const sanitizeFxRegions = (v: unknown): FxRegion[] => sanitizeRegions<FxRegion>(v, 'fr', (raw) => ({ fx: sanitizeFx(raw.fx) }))
+
+/** Caption text: control characters other than newline removed, at most MAX_TEXT_LINES lines and MAX_TEXT_LENGTH characters. */
+export function cleanText(v: unknown): string {
+  const s = typeof v === 'string' ? v.replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, '') : ''
+  return [...s.split('\n').slice(0, MAX_TEXT_LINES).join('\n')].slice(0, MAX_TEXT_LENGTH).join('')
 }
+
+export const sanitizeTextRegions = (v: unknown): TextRegion[] =>
+  sanitizeRegions<TextRegion>(v, 'tr', (raw) => ({
+    text: cleanText(raw.text),
+    x: clampNum(raw.x, 0, 100, 50),
+    y: clampNum(raw.y, 0, 100, 85),
+    color: typeof raw.color === 'string' && HEX.test(raw.color) ? raw.color.toLowerCase() : TEXT_COLOR,
+  }))

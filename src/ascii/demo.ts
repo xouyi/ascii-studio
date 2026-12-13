@@ -5,7 +5,7 @@ export const DEMO_WIDTH = 640
 export const DEMO_HEIGHT = 360
 export const DEMO_DURATION = 8
 
-function rng(seed: number) {
+export function rng(seed: number) {
   let a = seed
   return () => {
     a |= 0

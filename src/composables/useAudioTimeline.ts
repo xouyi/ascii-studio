@@ -7,10 +7,12 @@ import {
   type AudioClipSpec, type AudioSpec, type Envelopes, type ModulationLayer, type OriginalSpec, type Pcm, type ReactiveRule, type TrimAnchors,
 } from '../ascii/audio'
 import {
-  DEFAULT_REGION_LENGTH, MAX_REGIONS, MIN_REGION_LENGTH, REGION_LOOK_KEYS, activeRegion, cleanRegionName, fitFades, lookAt, placeRegion, regionEnd,
-  type FxRegion, type FxSettings, type LookRegion, type RegionBase, type RegionKind,
+  DEFAULT_REGION_LENGTH, MAX_REGIONS, MIN_REGION_LENGTH, REGION_LOOK_KEYS, TEXT_REGION_LENGTH, activeRegion, cleanText, fitFades, lookAt, overlaysAt, placeRegion, regionEnd,
+  type FxRegion, type FxSettings, type LookRegion, type RegionBase, type RegionKind, type TextRegion,
 } from '../ascii/regions'
 import { sanitizeSettings } from '../ascii/settings'
+import { MIN_LOOP } from '../ascii/loopRange'
+import { cleanName } from '../ascii/userPresets'
 import { matchingPreset } from '../components/reactive/logic'
 
 // The one shared store for the audio feature (module-level state, like useProjects / useExport). The pure rules
@@ -150,14 +152,15 @@ const mixSignature = computed(() => ({
   key: JSON.stringify([audioSpec.masterGain, audioSpec.original, audioSpec.clips]),
 }))
 
-let mixCache: { sig: object; pcm: Pcm | null } | null = null
+let mixCache: { sig: typeof mixSignature.value; pcm: Pcm | null } | null = null
 /**
  * The stereo 48 kHz mix of the current state for [0, timelineDuration), or null when nothing is audible or the
  * duration is 0. Memoised: the same object is returned until something audible changes (do not mutate it).
  */
 export function currentMix(): Pcm | null {
   const sig = mixSignature.value
-  if (mixCache && mixCache.sig === sig) return mixCache.pcm
+  const c = mixCache?.sig // an undo hands back equal content in a new object: compare the fields
+  if (mixCache && c && c.key === sig.key && c.o === sig.o && c.c === sig.c && c.d === sig.d) return mixCache.pcm
   const d = timelineDuration.value
   const pcm = d > 0 && hasAudio.value ? mixdown(toRaw(audioSpec), originalPcm.value, clipPcm.value, d) : null
   mixCache = { sig, pcm }
@@ -180,7 +183,7 @@ const layerRegion: ModulationLayer = { spec: { intensity: 100, rules: [] }, env:
 const layerOne: ModulationLayer[] = [layerRegion]
 
 /** The look at t from base, look regions and Audio FX regions. Pure: `shaped` supplies envelopes per sensitivity / smoothing. */
-function resolveSettings(
+function resolveLookFx(
   base: Settings, lookRegions: readonly LookRegion[], fxRegions: readonly FxRegion[], shaped: ShapedFor, t: number, timelineEnd?: number,
 ): Settings {
   const settings = lookRegions.length ? lookAt(base, lookRegions, t, timelineEnd) : base
@@ -192,6 +195,15 @@ function resolveSettings(
   const out = modulateLayers(settings, layerOne, t)
   layerRegion.env = null // do not keep envelopes alive
   return out
+}
+
+/** `resolveLookFx` plus the caption active at t (`texts`, on a copy: the look itself never holds it). */
+function resolveSettings(
+  base: Settings, lookRegions: readonly LookRegion[], fxRegions: readonly FxRegion[], textRegions: readonly TextRegion[], shaped: ShapedFor, t: number, timelineEnd?: number,
+): Settings {
+  const s = resolveLookFx(base, lookRegions, fxRegions, shaped, t, timelineEnd)
+  const texts = textRegions.length ? overlaysAt(textRegions, t, timelineEnd) : []
+  return texts.length ? { ...s, texts } : s
 }
 
 let shapeRaw: Envelopes | null = null
@@ -206,6 +218,7 @@ const liveShaped: ShapedFor = (sensitivity, smoothing) => {
   }
   const key = `${sensitivity}|${smoothing}`
   let e = shapeCache.get(key)
+  if (!e && shapeCache.size > 8) shapeCache.clear()
   if (!e) shapeCache.set(key, (e = shapeEnvelopes(env, { sensitivity, smoothing })))
   return e
 }
@@ -218,7 +231,7 @@ const liveShaped: ShapedFor = (sensitivity, smoothing) => {
  * for identical output.
  */
 export function effectiveSettings(settings: Settings, t: number): Settings {
-  return resolveSettings(settings, audioSpec.lookRegions, audioSpec.fxRegions, liveShaped, t, liveEnd())
+  return resolveSettings(settings, audioSpec.lookRegions, audioSpec.fxRegions, audioSpec.textRegions, liveShaped, t, liveEnd())
 }
 /** The timeline length for `toEnd` regions; undefined while it is unknown (0 during a rebuild): such regions then keep applying. */
 function liveEnd(): number | undefined {
@@ -232,10 +245,10 @@ function fxRegionsReact(): boolean {
 const fxWanted = fxRegionsReact
 /**
  * True when an export needs a per-frame look (`captureSettingsAt`): any enabled look region
- * exists, or any enabled Audio FX region has rules.
+ * exists, any enabled text region exists, or any enabled Audio FX region has rules.
  */
 export function timeVarying(): boolean {
-  return fxWanted() || audioSpec.lookRegions.some((r) => r.enabled)
+  return fxWanted() || audioSpec.lookRegions.some((r) => r.enabled) || audioSpec.textRegions.some((r) => r.enabled)
 }
 
 const reducedMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null
@@ -280,6 +293,7 @@ export function captureSettingsAt(settings: Settings): (t: number) => Settings {
   const base = copy(settings)
   const lookRegions = copy(toRaw(audioSpec.lookRegions)) as LookRegion[]
   const fxRegions = copy(toRaw(audioSpec.fxRegions)) as FxRegion[]
+  const textRegions = copy(toRaw(audioSpec.textRegions)) as TextRegion[]
   const end = liveEnd() // frozen with the rest
   const raw = envelopes.value
   const shaped = new Map<string, Envelopes>()
@@ -292,7 +306,7 @@ export function captureSettingsAt(settings: Settings): (t: number) => Settings {
     }
   }
   const shapedFor: ShapedFor = (sensitivity, smoothing) => shaped.get(`${sensitivity}|${smoothing}`) ?? null
-  return (t) => resolveSettings(base, lookRegions, fxRegions, shapedFor, t, end)
+  return (t) => resolveSettings(base, lookRegions, fxRegions, textRegions, shapedFor, t, end)
 }
 
 // Waveform peaks are cached per decoded buffer (weakly) and per request.
@@ -375,7 +389,8 @@ function scheduleAnalysis(): void {
   analysisTimer = window.setTimeout(() => void runAnalysis(), 300)
 }
 // Both sources are read-only here; scheduleAnalysis writes `envelopes`, which neither watches.
-watch(mixSignature, scheduleAnalysis)
+// Per-source compare (key is a string), so an undo that changes nothing audible does not re-analyse.
+watch([() => mixSignature.value.key, originalPcm, clipPcm, timelineDuration], scheduleAnalysis)
 watch(analysisWanted, scheduleAnalysis)
 
 // Revision: a string getter, so it only fires when the spec's content really changed.
@@ -515,10 +530,11 @@ export const baseLook: ShallowRef<Settings | null> = shallowRef(null)
 /** The region the side panel edits and the inspector row shows; null = the base look. */
 export const selectedRegion: Ref<{ kind: RegionKind; id: string } | null> = ref(null)
 
-type AnyRegion = LookRegion | FxRegion
+type AnyRegion = LookRegion | FxRegion | TextRegion
 function regionList(kind: RegionKind): AnyRegion[] {
-  return kind === 'look' ? audioSpec.lookRegions : audioSpec.fxRegions
+  return kind === 'look' ? audioSpec.lookRegions : kind === 'fx' ? audioSpec.fxRegions : audioSpec.textRegions
 }
+const ID_PREFIX: Record<RegionKind, string> = { look: 'lr', fx: 'fr', text: 'tr' }
 function findRegion(kind: RegionKind, id: string): AnyRegion | undefined {
   return regionList(kind).find((r) => r.id === id)
 }
@@ -542,6 +558,10 @@ watch(
 export const editingLookRegion: ComputedRef<LookRegion | null> = computed(() => {
   const s = selectedRegion.value
   return s && s.kind === 'look' ? (audioSpec.lookRegions.find((r) => r.id === s.id) ?? null) : null
+})
+export const editingTextRegion: ComputedRef<TextRegion | null> = computed(() => {
+  const s = selectedRegion.value
+  return s && s.kind === 'text' ? (audioSpec.textRegions.find((r) => r.id === s.id) ?? null) : null
 })
 export const editingFxRegion: ComputedRef<FxRegion | null> = computed(() => {
   const s = selectedRegion.value
@@ -588,7 +608,7 @@ function insertSorted(kind: RegionKind, r: AnyRegion): AnyRegion {
   list.splice(i, 0, r as never)
   return list[i]!
 }
-const takenRegionIds = () => new Set<string>([...audioSpec.lookRegions, ...audioSpec.fxRegions].map((r) => r.id))
+const takenRegionIds = () => new Set<string>([...audioSpec.lookRegions, ...audioSpec.fxRegions, ...audioSpec.textRegions].map((r) => r.id))
 
 function freshRules(rules: readonly Omit<ReactiveRule, 'id'>[]): ReactiveRule[] {
   const taken = new Set<string>()
@@ -612,17 +632,29 @@ function freshRules(rules: readonly Omit<ReactiveRule, 'id'>[]): ReactiveRule[] 
 export function addRegion(kind: RegionKind, at: number = transport.time.value): string | null {
   const max = timelineDuration.value
   if (!(max > 0) || regionList(kind).length >= MAX_REGIONS) return null
-  const span = placeRegion(regionList(kind).map((r) => ({ start: r.start, end: endOf(r) })), at, DEFAULT_REGION_LENGTH, max)
+  const span = placeRegion(regionList(kind).map((r) => ({ start: r.start, end: endOf(r) })), at, kind === 'text' ? TEXT_REGION_LENGTH : DEFAULT_REGION_LENGTH, max)
   if (!span) return null
-  const id = newId(kind === 'look' ? 'lr' : 'fr', takenRegionIds())
+  const id = newId(ID_PREFIX[kind], takenRegionIds())
   const base: RegionBase = { id, name: '', start: span.start, end: span.end, fadeIn: 0, fadeOut: 0, enabled: true, toEnd: atEnd(span.end) }
   fitFades(base)
   touched()
   if (kind === 'look') {
     return insertSorted('look', { ...base, look: sanitizeSettings(baseLook.value) } satisfies LookRegion) ? id : null
   }
-  insertSorted('fx', { ...base, fx: clubFx() } satisfies FxRegion)
+  if (kind === 'text') insertSorted('text', { ...base, text: 'Text', x: 50, y: 85, color: '#ffffff' } satisfies TextRegion)
+  else insertSorted('fx', { ...base, fx: clubFx() } satisfies FxRegion)
   return id
+}
+
+/** Text, position and colour of a text region (the text is cleaned like a saved one). */
+export function updateText(id: string, patch: Partial<Pick<TextRegion, 'text' | 'x' | 'y' | 'color'>>): void {
+  const r = audioSpec.textRegions.find((x) => x.id === id)
+  if (!r) return
+  touched()
+  if (patch.text !== undefined) r.text = cleanText(patch.text)
+  if (patch.x !== undefined && Number.isFinite(patch.x)) r.x = clamp(patch.x, 0, 100)
+  if (patch.y !== undefined && Number.isFinite(patch.y)) r.y = clamp(patch.y, 0, 100)
+  if (patch.color !== undefined && /^#[0-9a-f]{6}$/i.test(patch.color)) r.color = patch.color.toLowerCase()
 }
 
 /** The starting Audio FX of a region made with a button: the 'club' preset. */
@@ -690,7 +722,7 @@ export function updateRegion(kind: RegionKind, id: string, patch: Partial<Pick<R
   const r = findRegion(kind, id)
   if (!r) return
   touched()
-  if (patch.name !== undefined) r.name = cleanRegionName(patch.name)
+  if (patch.name !== undefined) r.name = cleanName(patch.name)
   if (patch.enabled !== undefined) r.enabled = patch.enabled === true
   if (patch.start !== undefined || patch.end !== undefined || patch.toEnd !== undefined) {
     const cur = endOf(r)
@@ -744,7 +776,7 @@ export function duplicateRegion(kind: RegionKind, id: string): string | null {
   if (!span) return null
   touched()
   const copy = clone(r) as AnyRegion
-  copy.id = newId(kind === 'look' ? 'lr' : 'fr', takenRegionIds())
+  copy.id = newId(ID_PREFIX[kind], takenRegionIds())
   copy.start = span.start
   copy.end = span.end
   copy.toEnd = atEnd(span.end)
@@ -761,7 +793,7 @@ export function splitRegion(kind: RegionKind, id: string, t: number): string | n
   if (t - r.start < MIN_REGION_LENGTH - 1e-9 || end - t < MIN_REGION_LENGTH - 1e-9) return null
   touched()
   const right = clone(r) as AnyRegion
-  right.id = newId(kind === 'look' ? 'lr' : 'fr', takenRegionIds())
+  right.id = newId(ID_PREFIX[kind], takenRegionIds())
   right.start = t
   right.end = end // inherits `toEnd` from the original
   right.fadeIn = 0
@@ -781,15 +813,7 @@ export function setRegionLook(id: string, look: Settings, name?: string): void {
   const clean = sanitizeSettings(look) as unknown as Record<string, unknown>
   const target = r.look as unknown as Record<string, unknown>
   for (const k of REGION_LOOK_KEYS) target[k] = clean[k]
-  if (name !== undefined) r.name = cleanRegionName(name)
-}
-
-export function updateRegionFx(id: string, patch: Partial<Pick<FxSettings, 'intensity' | 'sensitivity' | 'smoothing'>>): void {
-  const r = audioSpec.fxRegions.find((x) => x.id === id)
-  if (!r) return
-  if (patch.intensity !== undefined) r.fx.intensity = clamp(patch.intensity, INTENSITY_MIN, INTENSITY_MAX)
-  if (patch.sensitivity !== undefined) r.fx.sensitivity = clamp(patch.sensitivity, 0, 100)
-  if (patch.smoothing !== undefined) r.fx.smoothing = clamp(patch.smoothing, 0, 100)
+  if (name !== undefined) r.name = cleanName(name)
 }
 
 /**
@@ -809,7 +833,7 @@ export function applyFxTo(
   if (p.sensitivity !== undefined) target.sensitivity = clamp(p.sensitivity, 0, 100)
   if (p.smoothing !== undefined) target.smoothing = clamp(p.smoothing, 0, 100)
   if (p.intensity !== undefined) target.intensity = clamp(p.intensity, INTENSITY_MIN, INTENSITY_MAX)
-  if (name !== undefined) region.name = cleanRegionName(name)
+  if (name !== undefined) region.name = cleanName(name)
 }
 
 // ---- one model: no global Audio FX. Old saves with the global switch on become Audio FX regions.
@@ -838,7 +862,7 @@ export function migrateGlobalFx(): void {
     if (audioSpec.fxRegions.length >= MAX_REGIONS) break
     if (gap.end - gap.start < MIN_REGION_LENGTH - 1e-9) continue
     insertSorted('fx', {
-      id: newId('fr', takenRegionIds()), name: cleanRegionName(name), start: gap.start, end: gap.end, fadeIn: 0, fadeOut: 0, enabled: true, toEnd: atEnd(gap.end),
+      id: newId('fr', takenRegionIds()), name: cleanName(name), start: gap.start, end: gap.end, fadeIn: 0, fadeOut: 0, enabled: true, toEnd: atEnd(gap.end),
       fx: { intensity: g.intensity, sensitivity: g.sensitivity, smoothing: g.smoothing, rules: freshRules(g.rules) },
     } satisfies FxRegion)
   }
@@ -855,7 +879,7 @@ export function migrateToEnd(): void {
   const max = timelineDuration.value
   if (!legacyToEnd || !(max > 0)) return
   legacyToEnd = false
-  for (const list of [audioSpec.lookRegions, audioSpec.fxRegions] as AnyRegion[][]) {
+  for (const list of [audioSpec.lookRegions, audioSpec.fxRegions, audioSpec.textRegions] as AnyRegion[][]) {
     const last = list[list.length - 1]
     if (last && Math.abs(last.end - max) < 0.05) last.toEnd = true
   }
@@ -913,11 +937,12 @@ export function anchorAudio(): TrimAnchors {
   regionAnchors.set(anchors, {
     look: audioSpec.lookRegions.map((r) => ({ id: r.id, start: r.start, end: r.end })),
     fx: audioSpec.fxRegions.map((r) => ({ id: r.id, start: r.start, end: r.end })),
+    text: audioSpec.textRegions.map((r) => ({ id: r.id, start: r.start, end: r.end })),
   })
   return anchors
 }
 /** Where the regions were when a trim gesture started (kept beside the clip anchors, which have no room for them). */
-const regionAnchors = new WeakMap<TrimAnchors, { look: { id: string; start: number; end: number }[]; fx: { id: string; start: number; end: number }[] }>()
+const regionAnchors = new WeakMap<TrimAnchors, { look: { id: string; start: number; end: number }[]; fx: { id: string; start: number; end: number }[]; text: { id: string; start: number; end: number }[] }>()
 /** Regions follow the picture like clips: start/end - delta, from the anchors, start >= 0, never overlapping, kept (min length). A `toEnd` region keeps ending with the timeline. */
 function shiftRegions<T extends RegionBase>(list: T[], anchors: { id: string; start: number; end: number }[], delta: number, newDuration: number): void {
   const at = new Map(anchors.map((a) => [a.id, a]))
@@ -949,6 +974,7 @@ export function shiftAudio(anchors: TrimAnchors, delta: number, newDuration: num
   if (ra) {
     shiftRegions(audioSpec.lookRegions, ra.look, delta, newDuration)
     shiftRegions(audioSpec.fxRegions, ra.fx, delta, newDuration)
+    shiftRegions(audioSpec.textRegions, ra.text, delta, newDuration)
   }
 }
 
@@ -1081,15 +1107,9 @@ export function restoreAudioSpec(snapshot: AudioSpec): void {
   Object.assign(audioSpec, clean)
 }
 
-/** Back to the empty default (no clips, reactive off). Same rules as resetAudio(). */
-export function clearAudio(): void {
-  resetAudio()
-}
-
 // ---------------------------------------------------------------- loop range
 /** Preview-only: while set, playback repeats inside it (engine seconds). Never exported, saved or undone. */
 export const loopRange = ref<{ start: number; end: number } | null>(null)
-const MIN_LOOP = 0.1
 export function clearLoopRange(): void {
   if (loopRange.value) loopRange.value = null
 }

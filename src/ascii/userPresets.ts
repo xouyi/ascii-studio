@@ -10,7 +10,7 @@ import { CHARSETS, CUSTOM_PALETTE_ID, DEFAULT_SETTINGS, PALETTES, type Preset, t
  */
 export type PresetLook = Omit<
   Settings,
-  'cols' | 'fontId' | 'fontSize' | 'customChars' | 'paletteDark' | 'paletteMid' | 'paletteLight' | 'edgeStrength' | 'zoom' | 'shake' | 'flash' | 'invertFlash' | 'fxTime' | 'fxCols'
+  'cols' | 'fontId' | 'fontSize' | 'customChars' | 'paletteDark' | 'paletteMid' | 'paletteLight' | 'edgeStrength' | 'zoom' | 'shake' | 'flash' | 'invertFlash' | 'fxTime' | 'fxCols' | 'texts'
 > & {
   customChars?: string
   paletteDark?: string
@@ -104,16 +104,28 @@ export function cleanName(raw: unknown): string {
   return typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim().slice(0, MAX_NAME) : ''
 }
 
-/** `base`, or `base 2`, `base 3` ... the first one not in `taken` (compared case-insensitively). */
-export function uniqueName(base: string, taken: Iterable<string>): string {
+/** Shared by the look, FX and region name lists: `fallback` is used when the cleaned name is empty. */
+export function makeUniqueName(base: string, taken: Iterable<string>, fallback: string): string {
   const used = new Set(Array.from(taken, (n) => n.toLowerCase()))
-  const name = cleanName(base) || 'Preset'
+  const name = cleanName(base) || fallback
   if (!used.has(name.toLowerCase())) return name
   const stem = name.slice(0, MAX_NAME - 4)
   for (let i = 2; ; i++) {
     const candidate = `${stem} ${i}`
     if (!used.has(candidate.toLowerCase())) return candidate
   }
+}
+
+/** 12 random hex digits after `prefix`. */
+export function makeId(prefix: string): string {
+  const bytes = new Uint8Array(6)
+  crypto.getRandomValues(bytes)
+  return `${prefix}${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`
+}
+
+/** `base`, or `base 2`, `base 3` ... the first one not in `taken` (compared case-insensitively). */
+export function uniqueName(base: string, taken: Iterable<string>): string {
+  return makeUniqueName(base, taken, 'Preset')
 }
 
 /**
@@ -145,9 +157,7 @@ export function sanitizeLook(raw: unknown): PresetLook | null {
 }
 
 export function newId(): string {
-  const bytes = new Uint8Array(6)
-  crypto.getRandomValues(bytes)
-  return `u_${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`
+  return makeId('u_')
 }
 
 /** The built-in preset shape the thumbnails and `presetSettings` already understand. */

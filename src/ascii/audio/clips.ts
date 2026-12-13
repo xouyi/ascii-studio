@@ -2,7 +2,7 @@
 import { MAX_CLIP_SECONDS, MAX_CLIP_START, MAX_MIX_SECONDS, MIN_CLIP_DURATION, MIN_CLIP_START, MAX_GAIN, newId, type AudioClipSpec, type AudioSpec } from './types'
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
-const fin = (v: number, def: number) => (Number.isFinite(v) ? v : def)
+export const fin = (v: number, def = 0) => (Number.isFinite(v) ? v : def)
 
 /**
  * Forces a clip into its valid ranges. `audioLength` (s) is the clip's own audio length, when known:

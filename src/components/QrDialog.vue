@@ -17,9 +17,9 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ created: [made: QrMade, params: QrParams] }>()
 
-const draft = ref<QrParams>({ text: '', style: 'blocks', picture: null })
+const draft = ref<QrParams>({ text: '', picture: null })
 watch(open, (v) => {
-  if (v) draft.value = { text: props.initial?.text ?? '', style: props.initial?.style ?? 'blocks', picture: props.initial?.picture ?? null }
+  if (v) draft.value = { text: props.initial?.text ?? '', picture: props.initial?.picture ?? null }
 }, { immediate: true })
 
 function onCreated(made: QrMade, params: QrParams) {

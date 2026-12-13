@@ -1,6 +1,6 @@
 // Audio model shared by the mixer, the analyser, the reactive modulator and the UI. Framework-free:
 // no DOM, no Web Audio, nothing touched at module load, so it runs under Bun.
-import { sanitizeFxRegions, sanitizeLookRegions, type FxRegion, type LookRegion } from '../regions'
+import { sanitizeFxRegions, sanitizeLookRegions, sanitizeTextRegions, type FxRegion, type LookRegion, type TextRegion } from '../regions'
 
 /** Planar float PCM, samples in -1..1. 1 or 2 channels of equal length. */
 export interface Pcm {
@@ -131,6 +131,8 @@ export interface AudioSpec {
   lookRegions: LookRegion[]
   /** Spans with their own sound-reactive rules instead of `reactive`'s (never overlap, sorted by start). Absent in old saves = []. */
   fxRegions: FxRegion[]
+  /** Captions written into the grid (never overlap, sorted by start). Absent in old saves = []. */
+  textRegions: TextRegion[]
 }
 
 export function defaultAudioSpec(): AudioSpec {
@@ -141,6 +143,7 @@ export function defaultAudioSpec(): AudioSpec {
     reactive: { enabled: false, intensity: INTENSITY_DEFAULT, sensitivity: 50, smoothing: 40, rules: [] },
     lookRegions: [],
     fxRegions: [],
+    textRegions: [],
   }
 }
 
@@ -231,6 +234,7 @@ export function sanitizeAudioSpec(data: unknown): AudioSpec {
   }
   out.lookRegions = sanitizeLookRegions(data.lookRegions)
   out.fxRegions = sanitizeFxRegions(data.fxRegions)
+  out.textRegions = sanitizeTextRegions(data.textRegions)
   return out
 }
 

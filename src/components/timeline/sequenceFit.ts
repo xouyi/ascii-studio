@@ -1,4 +1,4 @@
-import { MAX_IMAGE_LENGTH, MIN_IMAGE_LENGTH } from '../../ascii/sequenceTimeline'
+import { layoutSequence, MAX_IMAGE_LENGTH, MIN_IMAGE_LENGTH } from '../../ascii/sequenceTimeline'
 import { audioEndTime } from '../../composables/useAudioTimeline'
 import { sequenceState, type SeqClipView } from '../../composables/useSequence'
 
@@ -7,8 +7,16 @@ import { sequenceState, type SeqClipView } from '../../composables/useSequence'
 /** The picture's length that makes the whole sequence end with the last audio clip; null when there is no audio or it cannot. */
 export function fitLengthOf(clip: SeqClipView): number | null {
   if (clip.kind !== 'image' || audioEndTime.value <= 0) return null
-  const end = sequenceState.clips.value.reduce((m, c) => Math.max(m, c.start + c.length), 0)
-  const len = clip.length + (audioEndTime.value - end)
+  const all = sequenceState.clips.value
+  const at = all.findIndex((c) => c.id === clip.id)
+  // A longer picture also gets a longer crossfade, so the end moves by less than the length: iterate on the real layout.
+  const totalWith = (len: number) => layoutSequence(all.map((c, i) => (i === at ? len : c.length)), sequenceState.transitions.value).total
+  let len = clip.length
+  for (let i = 0; i < 20; i++) {
+    const err = audioEndTime.value - totalWith(len)
+    if (Math.abs(err) < 0.001) break
+    len += err
+  }
   return Math.abs(len - clip.length) < 0.01 || len < MIN_IMAGE_LENGTH || len > MAX_IMAGE_LENGTH ? null : len
 }
 

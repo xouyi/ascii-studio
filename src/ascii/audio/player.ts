@@ -8,7 +8,9 @@
 //
 // The scheduling decisions are pure functions (planVoices, voiceLevel, shouldResync, structureKey) so a script can test them.
 
-import { originalWindow, type AudioSpec, type Pcm } from './types'
+import { fin } from './clips'
+import { pcmDuration } from './mix'
+import { MAX_MIX_SECONDS, originalWindow, type AudioSpec, type Pcm } from './types'
 
 // ---------------------------------------------------------------- pure planning
 
@@ -45,7 +47,6 @@ export interface VoicePlan {
   envelope: { at: number; v: number }[]
 }
 
-const fin = (v: number, d = 0) => (Number.isFinite(v) ? v : d)
 
 /**
  * One buffer source: the audio at `offset` placed at timeline `start`, audible for `eff` seconds, with linear fades,
@@ -66,9 +67,13 @@ function planSegment(key: string, start: number, offset: number, eff: number, fa
     if (fo > 0 && eff - l < fo) g *= (eff - l) / fo
     return Math.min(1, Math.max(0, g))
   }
-  const marks = [l0, fi, eff - fo, l1].filter((l) => l >= l0 && l <= l1 && Number.isFinite(l)).sort((a, b) => a - b)
+  const marks = [l0, fi, eff - fo, l1]
+  // Overlapping fades make a curved product: a few extra marks keep the straight lines close to it.
+  if (eff - fo < fi) for (let k = 1; k <= 8; k++) marks.push(eff - fo + ((fi - (eff - fo)) * k) / 9)
+  marks.sort((a, b) => a - b)
   const envelope: VoicePlan['envelope'] = []
   for (const l of marks) {
+    if (!(l >= l0 && l <= l1)) continue
     const at = l - l0
     if (envelope.length && at - envelope[envelope.length - 1]!.at < 1e-6) continue
     envelope.push({ at, v: env(l) })
@@ -80,7 +85,7 @@ function planSegment(key: string, start: number, offset: number, eff: number, fa
 export function planVoices(p: PlanInput, t: number): VoicePlan[] {
   const out: VoicePlan[] = []
   t = Math.max(0, fin(t))
-  const total = Math.max(0, fin(p.duration))
+  const total = Math.min(MAX_MIX_SECONDS, Math.max(0, fin(p.duration)))
   if (p.originalDuration > 0) {
     // The video's own sound plays between its cuts, read from the same position (it is in step with the picture).
     const o = p.spec.original
@@ -147,7 +152,6 @@ interface Voice {
   level: GainNode
 }
 
-const pcmLen = (p: Pcm) => (p.channels[0]?.length ?? 0) / p.sampleRate
 
 export class AudioPlayer {
   /** The source's current time; set by the owner. Used when the player has to restart itself. */
@@ -322,8 +326,8 @@ export class AudioPlayer {
     const when = ctx.currentTime + START_LEAD
     const tPlan = Math.max(0, fin(t)) + START_LEAD
     const clipDurations = new Map<string, number>()
-    for (const [id, p] of c.clips) clipDurations.set(id, pcmLen(p))
-    const plan = planVoices({ spec: c.spec, originalDuration: c.original ? pcmLen(c.original) : 0, clipDurations, duration: c.duration }, tPlan)
+    for (const [id, p] of c.clips) clipDurations.set(id, pcmDuration(p))
+    const plan = planVoices({ spec: c.spec, originalDuration: c.original ? pcmDuration(c.original) : 0, clipDurations, duration: c.duration }, tPlan)
     for (const v of plan) {
       const pcm = v.key === 'original' ? c.original : c.clips.get(v.key)
       if (!pcm || v.length <= 0) continue

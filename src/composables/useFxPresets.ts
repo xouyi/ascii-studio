@@ -1,7 +1,8 @@
 import { shallowRef } from 'vue'
 import {
-  cleanFxName, loadFxPresets, MAX_FX_PRESETS, newFxPresetId, saveFxPresets, toFxPreset, uniqueFxName, type FxPreset,
+  loadFxPresets, MAX_FX_PRESETS, newFxPresetId, saveFxPresets, toFxPreset, uniqueFxName, type FxPreset,
 } from '../ascii/fxPresets'
+import { cleanName } from '../ascii/userPresets'
 import type { FxSettings } from '../ascii/regions'
 
 // One list for the whole page; it is replaced (never mutated) so consumers can watch the ref. Newest first.
@@ -29,7 +30,7 @@ export function useFxPresets() {
     rename(id: string, name: string): FxPreset | null {
       const cur = list.value.find((p) => p.id === id)
       if (!cur) return null
-      const next = { ...cur, label: uniqueFxName(cleanFxName(name) || cur.label, namesExcept(id)) }
+      const next = { ...cur, label: uniqueFxName(cleanName(name) || cur.label, namesExcept(id)) }
       commit(list.value.map((p) => (p.id === id ? next : p)))
       return next
     },

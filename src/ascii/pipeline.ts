@@ -4,6 +4,7 @@ import { fxHex } from './fx'
 import { finishOptions } from './finish'
 import { Converter, EDGE_CHARS, rowsFor, type AsciiFrame, type ConvertOptions } from './convert'
 import { rampForSettings } from './charset'
+import { textChars } from './textOverlay'
 import { measureCharAspect, Renderer, type Layout, type RenderOptions } from './render'
 import { getFont, paletteStops, type Settings } from './settings'
 import type { FrameSource } from './source'
@@ -35,6 +36,8 @@ export function buildOptions(s: Settings, source?: { width: number; height: numb
   const rgbSplit = s.rgbSplit ?? 0
   const glowSpread = s.glowSpread ?? 0
   const finish = finishOptions(s)
+  const texts = s.texts?.length ? s.texts : undefined
+  const textFrom = ramp.length
   return {
     convert: {
       cols,
@@ -47,10 +50,12 @@ export function buildOptions(s: Settings, source?: { width: number; height: numb
       saturation: s.saturation,
       invert: s.invert,
       dither: s.dither,
+      ...(texts ? { text: { overlays: texts, base: textFrom } } : {}),
     },
     render: {
-      ramp,
+      ramp: texts ? [...ramp, ...textChars(texts)] : ramp,
       ...(edge ? { edgeFrom: shades.length } : {}),
+      ...(texts ? { text: { from: textFrom, color: texts[0]!.color } } : {}),
       invert: s.invert,
       fontFamily: font.family,
       fontSize: s.fontSize,
@@ -78,8 +83,6 @@ export class AsciiPipeline {
   readonly converter = new Converter()
   readonly renderer: Renderer
   frame: AsciiFrame | null = null
-  ramp: string[] = [' ']
-  layout: Layout = { width: 0, height: 0, cellW: 0, cellH: 0 }
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new Renderer(canvas)
@@ -104,7 +107,6 @@ export class AsciiPipeline {
     scale: number | ((natural: Layout) => number),
   ): Layout {
     const o = this.options(s, source)
-    this.ramp = o.render.ramp
     this.frame = this.converter.convert(source, o.convert)
     let k: number
     if (typeof scale === 'function') {
@@ -113,7 +115,6 @@ export class AsciiPipeline {
     } else {
       k = scale
     }
-    this.layout = this.renderer.render(this.frame, o.render, k)
-    return this.layout
+    return this.renderer.render(this.frame, o.render, k)
   }
 }

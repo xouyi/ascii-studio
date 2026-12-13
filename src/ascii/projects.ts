@@ -93,7 +93,7 @@ function ask<T>(req: IDBRequest<T>): Promise<T> {
 }
 
 /** Stored records come back as plain data; settings are validated like any other outside input. */
-function revive(raw: unknown): Project | null {
+export function revive(raw: unknown): Project | null {
   const r = raw as Partial<Project> | null
   if (!r || typeof r.id !== 'string' || typeof r.name !== 'string') return null
   const kind: ProjectKind = r.kind === 'gif' || r.kind === 'video' ? r.kind : 'image'
@@ -193,6 +193,19 @@ export async function saveProject(file: File, kind: ProjectKind, settings: Setti
   await done(tx)
   await prune(project.id)
   return project
+}
+
+/** Stores a project made from a project file, with all its blobs, in one transaction. */
+export async function insertProject(p: Project, main: Blob | null, audio: ReadonlyMap<string, Blob>, clips: ReadonlyMap<string, Blob>): Promise<void> {
+  const db = await open()
+  const tx = db.transaction([META, FILES], 'readwrite')
+  tx.objectStore(META).put(p)
+  const store = tx.objectStore(FILES)
+  if (main) store.put(main, p.id)
+  for (const [owner, b] of audio) store.put(b, audioKey(p.id, owner))
+  for (const [clipId, b] of clips) store.put(b, clipKey(p.id, clipId))
+  await done(tx)
+  await prune(p.id)
 }
 
 /** Writes changed settings, crop/trim (and a fresh thumbnail, when given) to a saved project. */

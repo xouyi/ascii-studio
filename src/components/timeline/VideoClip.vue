@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { ElfTooltip, ElfTooltipContent, ElfTooltipTrigger } from '@xouyi/elfui'
 import { Repeat } from '@lucide/vue'
 import { MIN_TRIM } from '../../ascii/edit'
@@ -8,7 +8,8 @@ import { sequenceActions } from '../../composables/useSequence'
 import { transport, videoTrim } from '../../composables/useAudioTimeline'
 import { requestThumbs } from './clipThumbs'
 import ThumbStrip from './ThumbStrip.vue'
-import { clearSnapGuide, guideFor } from './snapGuide'
+import { guideFor } from './snapGuide'
+import { SNAP_PX, usePointerDrag, type DragBase } from './usePointerDrag'
 import { dragLoopLength, dragTrimHandle, formatTime, nudgeTrimHandle, passCount, passTargets } from './timelineMath'
 
 // The kept part of the video on the "Video" track: a block from the trim start to the trim end with a handle on each
@@ -39,21 +40,11 @@ const props = defineProps<{
 const emit = defineEmits<{ select: []; drag: [active: boolean] }>()
 
 type Edge = 'start' | 'end'
-interface Drag {
+interface Drag extends DragBase {
   edge: Edge
-  pid: number
-  el: HTMLElement
-  x0: number
-  lastX: number
-  alt: boolean
-  moved: boolean
   orig: { start: number; end: number }
 }
-let drag: Drag | null = null
-let raf = 0
 const dragging = ref(false)
-const SNAP_PX = 8
-const START_PX = 3
 
 // Preview frames of the open file (a GIF or a video), made on the side; the label and the length only change with the file.
 const thumbs = computed(() => {
@@ -95,13 +86,6 @@ const icons = computed(() => {
 const loopText = computed(() => formatTime(loopLen.value, 1))
 
 function apply(d: Drag) {
-  if (!d.moved && Math.abs(d.lastX - d.x0) < START_PX) return
-  if (!d.moved) {
-    d.moved = true
-    dragging.value = true
-    transport.trimBegin()
-    emit('drag', true)
-  }
   const tg = d.alt ? [] : props.targets()
   const r = dragTrimHandle(d.orig, d.edge, (d.lastX - d.x0) / props.pps, {
     total: props.total,
@@ -113,14 +97,7 @@ function apply(d: Drag) {
   // Trim targets and the handle are in source seconds: the ruler's own scale.
   guideFor([d.edge === 'start' ? r.start : r.end], tg)
 }
-function finish(revert: boolean) {
-  const d = drag
-  if (!d) return
-  drag = null
-  if (raf) cancelAnimationFrame(raf)
-  raf = 0
-  if (!ld) window.removeEventListener('keydown', onEsc, true)
-  clearSnapGuide()
+function endDrag(d: Drag, revert: boolean) {
   if (d.moved) {
     if (revert) transport.setTrim(d.orig.start, d.orig.end, d.edge)
     transport.trimEnd()
@@ -128,100 +105,40 @@ function finish(revert: boolean) {
     emit('drag', false)
   }
 }
-function release(d: { el: HTMLElement }, pid: number) {
-  try {
-    if (d.el.hasPointerCapture?.(pid)) d.el.releasePointerCapture(pid)
-  } catch {
-    /* already released */
-  }
-}
+const { begin, move, up, cancel, lost, active } = usePointerDrag<Drag>({
+  apply,
+  start: () => {
+    dragging.value = true
+    transport.trimBegin()
+    emit('drag', true)
+  },
+  end: endDrag,
+})
 
 function down(e: PointerEvent, edge: Edge) {
   emit('select')
-  if (drag || props.locked || (e.pointerType === 'mouse' && e.button !== 0)) return
+  if (active() || props.locked || (e.pointerType === 'mouse' && e.button !== 0)) return
   const el = e.currentTarget as HTMLElement
   el.focus({ preventScroll: true })
-  try {
-    el.setPointerCapture(e.pointerId)
-  } catch {
-    /* pointer already gone */
-  }
-  drag = { edge, pid: e.pointerId, el, x0: e.clientX, lastX: e.clientX, alt: e.altKey, moved: false, orig: { start: props.start, end: props.end } }
-  window.addEventListener('keydown', onEsc, true)
+  begin(e, el, { edge, orig: { start: props.start, end: props.end } })
   e.preventDefault()
 }
-function move(e: PointerEvent) {
-  const d = drag
-  if (!d || e.pointerId !== d.pid) return
-  d.lastX = e.clientX
-  d.alt = e.altKey
-  if (!raf) {
-    raf = requestAnimationFrame(() => {
-      raf = 0
-      if (drag) apply(drag)
-    })
-  }
-}
-function up(e: PointerEvent) {
-  const d = drag
-  if (!d || e.pointerId !== d.pid) return
-  d.lastX = e.clientX
-  d.alt = e.altKey
-  if (raf) cancelAnimationFrame(raf)
-  raf = 0
-  apply(d)
-  release(d, e.pointerId)
-  finish(false)
-}
-function cancel(e: PointerEvent) {
-  const d = drag
-  if (!d || e.pointerId !== d.pid) return
-  release(d, e.pointerId)
-  finish(true)
-}
-// Capture lost without up / cancel (the element went away, the browser took the pointer): keep what was done.
-function lost(e: PointerEvent) {
-  if (drag && e.pointerId === drag.pid) finish(false)
-}
-onBeforeUnmount(() => finish(false))
-
-interface LoopDrag {
-  pid: number
-  el: HTMLElement
-  x0: number
-  lastX: number
-  alt: boolean
-  moved: boolean
+interface LoopDrag extends DragBase {
   /** The length at drag start (the kept length when there was no loop), and what to restore on cancel. */
   orig: number
   origLoop: number | null
   origAuto: boolean
   kept: number
 }
-let ld: LoopDrag | null = null
-let lraf = 0
 const loopDragging = ref(false)
 function loopApply(d: LoopDrag) {
-  if (!d.moved && Math.abs(d.lastX - d.x0) < START_PX) return
-  if (!d.moved) {
-    d.moved = true
-    loopDragging.value = true
-    emit('drag', true)
-  }
   const targets = d.alt ? [] : [...props.loopTargets(), ...passTargets(d.kept, MAX_LOOP_SECONDS)]
   const len = dragLoopLength(d.orig, (d.lastX - d.x0) / props.pps, { kept: d.kept, max: MAX_LOOP_SECONDS, targets, threshold: d.alt ? 0 : SNAP_PX / props.pps })
   transport.setLoopLength(len)
   // The loop's end is drawn at the trim start + its length.
   guideFor([len], targets, props.start)
 }
-function loopFinish(revert: boolean) {
-  const d = ld
-  if (!d) return
-  ld = null
-  if (lraf) cancelAnimationFrame(lraf)
-  lraf = 0
-  if (!drag) window.removeEventListener('keydown', onEsc, true)
-  clearSnapGuide()
+function loopEnd(d: LoopDrag, revert: boolean) {
   if (d.moved) {
     if (revert) {
       transport.setLoopLength(d.origLoop)
@@ -231,69 +148,22 @@ function loopFinish(revert: boolean) {
     emit('drag', false)
   }
 }
+const { begin: loopBegin, move: loopMove, up: loopUp, cancel: loopCancel, lost: loopLost, active: loopActive } = usePointerDrag<LoopDrag>({
+  apply: loopApply,
+  start: () => {
+    loopDragging.value = true
+    emit('drag', true)
+  },
+  end: loopEnd,
+})
+
 function loopDown(e: PointerEvent) {
   emit('select')
-  if (ld || drag || props.locked || (e.pointerType === 'mouse' && e.button !== 0)) return
+  if (loopActive() || active() || props.locked || (e.pointerType === 'mouse' && e.button !== 0)) return
   const el = e.currentTarget as HTMLElement
   el.focus({ preventScroll: true })
-  try {
-    el.setPointerCapture(e.pointerId)
-  } catch {
-    /* pointer already gone */
-  }
-  ld = { pid: e.pointerId, el, x0: e.clientX, lastX: e.clientX, alt: e.altKey, moved: false, orig: loopLen.value, origLoop: props.loop, origAuto: videoTrim.loopAuto.value, kept: keptLen.value }
-  window.addEventListener('keydown', onEsc, true)
+  loopBegin(e, el, { orig: loopLen.value, origLoop: props.loop, origAuto: videoTrim.loopAuto.value, kept: keptLen.value })
   e.preventDefault()
-}
-function loopMove(e: PointerEvent) {
-  const d = ld
-  if (!d || e.pointerId !== d.pid) return
-  d.lastX = e.clientX
-  d.alt = e.altKey
-  if (!lraf) {
-    lraf = requestAnimationFrame(() => {
-      lraf = 0
-      if (ld) loopApply(ld)
-    })
-  }
-}
-function loopUp(e: PointerEvent) {
-  const d = ld
-  if (!d || e.pointerId !== d.pid) return
-  d.lastX = e.clientX
-  d.alt = e.altKey
-  if (lraf) cancelAnimationFrame(lraf)
-  lraf = 0
-  loopApply(d)
-  release(d, e.pointerId)
-  loopFinish(false)
-}
-function loopCancel(e: PointerEvent) {
-  const d = ld
-  if (!d || e.pointerId !== d.pid) return
-  release(d, e.pointerId)
-  loopFinish(true)
-}
-function loopLost(e: PointerEvent) {
-  if (ld && e.pointerId === ld.pid) loopFinish(false)
-}
-onBeforeUnmount(() => loopFinish(false))
-
-// Escape during a drag (a handle or the loop grip) puts the values from its start back; the capture phase and stopPropagation keep the timeline's own Escape (deselect) out of it.
-function onEsc(e: KeyboardEvent) {
-  if (e.key !== 'Escape' || (!drag && !ld)) return
-  e.preventDefault()
-  e.stopPropagation()
-  const d = drag
-  const l = ld
-  if (d) {
-    finish(true)
-    release(d, d.pid)
-  }
-  if (l) {
-    loopFinish(true)
-    release(l, l.pid)
-  }
 }
 function loopKey(e: KeyboardEvent) {
   if (props.locked || e.ctrlKey || e.metaKey || e.altKey) return

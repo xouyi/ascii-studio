@@ -5,6 +5,8 @@ export type MediaFileKind = 'image' | 'gif' | 'video'
 const VIDEO_EXT = /\.(mp4|m4v|webm|mov|ogv|mkv)$/i
 const IMAGE_EXT = /\.(png|jpe?g|webp|avif|gif|bmp)$/i
 
+export const hasFiles = (e: DragEvent) => !!e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files')
+
 /** What the app can open this file as; null for anything else (sound included). */
 export function mediaKind(f: Pick<File, 'name' | 'type'>): MediaFileKind | null {
   const t = f.type

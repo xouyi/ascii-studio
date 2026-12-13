@@ -2,6 +2,7 @@
 
 import { sanitizeFx, type FxSettings } from './regions'
 import type { ReactiveRule } from './audio/types'
+import { cleanName, makeId, makeUniqueName } from './userPresets'
 
 export interface FxPreset {
   id: string
@@ -14,28 +15,14 @@ export interface FxPreset {
 
 export const FX_PRESET_STORAGE_KEY = 'ascii-studio:fx-presets:v1'
 export const MAX_FX_PRESETS = 40
-export const MAX_FX_PRESET_NAME = 40
-
-export function cleanFxName(raw: unknown): string {
-  return typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim().slice(0, MAX_FX_PRESET_NAME) : ''
-}
 
 /** `base`, or `base 2`, `base 3` ... the first one not in `taken` (case-insensitive). */
 export function uniqueFxName(base: string, taken: Iterable<string>): string {
-  const used = new Set(Array.from(taken, (n) => n.toLowerCase()))
-  const name = cleanFxName(base) || 'My FX'
-  if (!used.has(name.toLowerCase())) return name
-  const stem = name.slice(0, MAX_FX_PRESET_NAME - 4)
-  for (let i = 2; ; i++) {
-    const candidate = `${stem} ${i}`
-    if (!used.has(candidate.toLowerCase())) return candidate
-  }
+  return makeUniqueName(base, taken, 'My FX')
 }
 
 export function newFxPresetId(): string {
-  const bytes = new Uint8Array(6)
-  crypto.getRandomValues(bytes)
-  return `fx_${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`
+  return makeId('fx_')
 }
 
 /** A preset made from Audio FX settings (rules lose their ids). */
@@ -61,7 +48,7 @@ export function sanitizeFxPresets(raw: unknown): FxPreset[] {
     if (out.length >= MAX_FX_PRESETS) break
     if (!x || typeof x !== 'object' || Array.isArray(x)) continue
     const rec = x as Record<string, unknown>
-    const label = uniqueFxName(cleanFxName(rec.label) || 'My FX', names)
+    const label = uniqueFxName(cleanName(rec.label) || 'My FX', names)
     names.push(label)
     let id = typeof rec.id === 'string' && /^fx_[0-9a-f]{12}$/.test(rec.id) && !ids.has(rec.id) ? rec.id : newFxPresetId()
     while (ids.has(id)) id = newFxPresetId()

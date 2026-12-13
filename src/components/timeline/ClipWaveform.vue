@@ -1,6 +1,19 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import type { Pcm } from '../../ascii/audio'
 import { clipPcm, originalFull, originalPcm, peaksFor } from '../../composables/useAudioTimeline'
+
+const peakOf = new WeakMap<Pcm, number>()
+/** Loudest sample of the whole buffer, scanned once per buffer (a trim drag must not rescan it every frame). */
+function wholePeak(p: Pcm): number {
+  let v = peakOf.get(p)
+  if (v === undefined) {
+    v = 0
+    for (const ch of p.channels) for (let i = 0; i < ch.length; i++) v = Math.max(v, Math.abs(ch[i]!))
+    peakOf.set(p, v)
+  }
+  return v
+}
 
 // A waveform canvas for 'source' (the video's whole sound), 'original' (inside the trim) or a clip id, covering seconds [from, to] of that audio over `width` css px.
 // Only the part inside the scrolled view ([visFrom, visTo] in content px; `x` is this block's left in content px)
@@ -46,9 +59,7 @@ function draw() {
   ctx.fillStyle = getComputedStyle(cv).color
   const mid = ch / 2
   // Normalised to this clip's own loudest peak (quiet clips are not blown up past 12x).
-  const whole = peaksFor(props.source, 256, props.from, props.to)
-  let peak = 0
-  for (let i = 0; i < whole.length; i++) peak = Math.max(peak, Math.abs(whole[i]))
+  const peak = wholePeak(pcm.value)
   const gain = peak > 0.01 ? Math.min(12, 1 / peak) : 1
   const amp = mid * 0.96 * gain
   for (let i = 0; i < buckets; i++) {

@@ -14,6 +14,8 @@ export interface RenderOptions {
   ramp: string[]
   /** Index in `ramp` of the first edge glyph; the brightness ramp is `ramp.slice(0, edgeFrom)`. Absent when edge mode is off. */
   edgeFrom?: number
+  /** Set while a text is on the grid: `ramp` ends with the text's glyphs from index `from`, drawn in `color` whatever the colour mode. */
+  text?: { from: number; color: string }
   /** Whether the picture is inverted; tint colours of edge glyphs follow the cell luminance. */
   invert?: boolean
   fontFamily: string
@@ -277,7 +279,7 @@ export class Renderer {
 
     // Row strings are only used for the plain ramp: edge glyphs go through the glyph atlas, like the software renderer.
     // A fitted grid (stretched cells) also uses the atlas: row strings advance by the font's own glyph width.
-    if (o.colorMode === 'mono' && o.edgeFrom === undefined && layout.fontPx === undefined && !colorFxActive(o) && this.rampIsRowSafe(o, size, cellW)) {
+    if (o.colorMode === 'mono' && o.edgeFrom === undefined && !o.text && layout.fontPx === undefined && !colorFxActive(o) && this.rampIsRowSafe(o, size, cellW)) {
       lctx.font = fontString(size, o.bold, o.fontFamily)
       lctx.fillStyle = o.monoColor
       lctx.textBaseline = 'middle'
@@ -710,7 +712,7 @@ function boxBlur(src: Float32Array, dst: Float32Array, len: number, lines: numbe
 
 /** What decides the colour of a cell. */
 export type CellColorOptions = Pick<RenderOptions, 'ramp' | 'colorMode' | 'monoColor' | 'paletteStops' | 'minBrightness' | 'vivid'> &
-  Partial<Pick<RenderOptions, 'edgeFrom' | 'invert' | 'hue' | 'flash' | 'invertFlash'>>
+  Partial<Pick<RenderOptions, 'edgeFrom' | 'text' | 'invert' | 'hue' | 'flash' | 'invertFlash'>>
 
 let gradKey = ''
 let gradLut: Uint8ClampedArray = new Uint8ClampedArray(768)
@@ -723,7 +725,7 @@ let gradLut: Uint8ClampedArray = new Uint8ClampedArray(768)
 export function cellColors(frame: AsciiFrame, o: CellColorOptions, reuse?: Uint8ClampedArray<ArrayBuffer>): Uint8ClampedArray<ArrayBuffer> {
   const cells = frame.cols * frame.rows
   const out = reuse && reuse.length === cells * 3 ? reuse : new Uint8ClampedArray(cells * 3)
-  const rampLen = o.edgeFrom ?? o.ramp.length
+  const rampLen = o.edgeFrom ?? o.text?.from ?? o.ramp.length
 
   if (o.colorMode === 'color') {
     const minV = (o.minBrightness / 100) * 255
@@ -764,7 +766,7 @@ export function cellColors(frame: AsciiFrame, o: CellColorOptions, reuse?: Uint8
     }
     const lut = gradLut
     const levels = Math.max(1, rampLen - 1)
-    const edgeFrom = o.edgeFrom ?? 0xffff
+    const edgeFrom = o.edgeFrom ?? o.text?.from ?? 0xffff
     const lum = frame.lum
     const haveLum = lum.length === cells
     for (let i = 0; i < cells; i++) {
@@ -791,6 +793,16 @@ export function cellColors(frame: AsciiFrame, o: CellColorOptions, reuse?: Uint8
     }
   }
   if (colorFxActive(o)) applyColorFx(out, cells, o)
+  if (o.text) {
+    const [r, g, b] = hexToRgb(o.text.color)
+    for (let i = 0; i < cells; i++) {
+      if (frame.glyph[i]! >= o.text.from && frame.glyph[i] !== EMPTY_GLYPH) {
+        out[i * 3] = r
+        out[i * 3 + 1] = g
+        out[i * 3 + 2] = b
+      }
+    }
+  }
   return out
 }
 

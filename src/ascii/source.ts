@@ -1,5 +1,7 @@
 // Frame sources: still image, GIF/animated WebP, video and a procedural demo.
 
+import { MAX_AUDIO_SECONDS } from './audio/types'
+import { mediaKind } from './mediaFiles'
 import { drawDemoScene, DEMO_DURATION, DEMO_HEIGHT, DEMO_WIDTH } from './demo'
 
 export type SourceKind = 'image' | 'gif' | 'video' | 'demo'
@@ -80,7 +82,6 @@ export interface FrameReader {
 const SCAN_STALL_MS = 500
 const AUDIO_RATE = 48000
 const MAX_AUDIO_FILE = 400 * 1024 * 1024
-const MAX_AUDIO_SECONDS = 20 * 60
 const MAX_STILL_SIDE = 2400
 const MAX_ANIM_SIDE = 640
 const MAX_ANIM_BYTES = 320 * 1024 * 1024
@@ -791,6 +792,20 @@ async function loadVideo(file: File): Promise<FrameSource> {
       video.addEventListener('error', () => reject(new SourceError('The video could not be decoded; this browser may not support the format.')), { once: true })
     })
     if (!video.videoWidth || !video.videoHeight) throw new SourceError('The video has no picture frames.')
+    // MediaRecorder WebM files report Infinity until the browser has scanned to the end.
+    if (!Number.isFinite(video.duration)) {
+      await new Promise<void>((resolve) => {
+        const t = setTimeout(resolve, 4000)
+        video.addEventListener('durationchange', () => { clearTimeout(t); resolve() }, { once: true })
+        video.currentTime = 1e101
+      })
+      await new Promise<void>((resolve) => {
+        const t = setTimeout(resolve, 4000)
+        video.addEventListener('seeked', () => { clearTimeout(t); resolve() }, { once: true })
+        video.currentTime = 0
+      })
+      if (!Number.isFinite(video.duration) || !video.duration) throw new SourceError('The length of this video could not be read.')
+    }
     if (video.videoWidth * video.videoHeight > MAX_VIDEO_PIXELS) throw new SourceError('The video resolution is too high (4K at most).')
     const src = new VideoSource(file.name, video, url)
     void video.play().catch(() => {})
@@ -940,19 +955,17 @@ async function loadAnimatedImage(file: File, type: string): Promise<FrameSource>
   return animated ?? (await loadStill(file))
 }
 
-const VIDEO_EXT = /\.(mp4|m4v|webm|mov|ogv|mkv)$/i
-const IMAGE_EXT = /\.(png|jpe?g|webp|avif|gif|bmp)$/i
-
 /** Detects the type of the file and decodes it. Throws SourceError with a user-facing message. */
 export async function loadSource(file: File): Promise<FrameSource> {
   const type = file.type
-  if (type.startsWith('video/') || (!type && VIDEO_EXT.test(file.name))) return loadVideo(file)
-  if (type === 'image/gif' || (!type && /\.gif$/i.test(file.name))) return loadAnimatedImage(file, 'image/gif')
+  const kind = mediaKind(file)
+  if (kind === 'video') return loadVideo(file)
+  if (kind === 'gif') return loadAnimatedImage(file, 'image/gif')
   if (type === 'image/webp' || type === 'image/avif' || type === 'image/apng' || type === 'image/png') {
     // Animated WebP/AVIF/APNG are routed through ImageDecoder when it exists; stills fall back.
     if (type !== 'image/png') return loadAnimatedImage(file, type)
     return loadStill(file)
   }
-  if (type.startsWith('image/') || IMAGE_EXT.test(file.name)) return loadStill(file)
+  if (kind === 'image') return loadStill(file)
   throw new SourceError('This file type is not supported. Load an image, GIF or video.')
 }

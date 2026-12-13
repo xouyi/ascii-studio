@@ -1,11 +1,14 @@
 import { computed, ref, watch } from 'vue'
 import { toast } from '@xouyi/elfui'
-import { baseName, canExportAudio, copyImage, copyText, DEFAULT_VIDEO_QUALITY, downloadBlob, ExportAbort, exportGif, exportPng, exportText, isVideoQuality, recordVideo, type VideoQuality } from '../ascii/export'
+import { baseName, canExportAudio, copyImage, copyText, DEFAULT_VIDEO_QUALITY, downloadBlob, ExportAbort, exportGif, exportPng, exportText, isVideoQuality, recordTransparentVideo, recordVideo, type VideoQuality } from '../ascii/export'
 import { exportHtml, exportSvg } from '../ascii/exportMarkup'
 import type { Settings } from '../ascii/settings'
 import type { FrameSource } from '../ascii/source'
 import { whenSoundReady } from './useSequence'
-import { captureSettingsAt, currentMix, effectiveSettings, ensureAnalysis, hasAudio, timeVarying } from './useAudioTimeline'
+import { MAX_MIX_SECONDS } from '../ascii/audio'
+import { viewPcm } from '../ascii/audio/mix'
+import { MIN_LOOP, RangeSource, type TimeRange } from '../ascii/loopRange'
+import { captureSettingsAt, currentMix, effectiveSettings, ensureAnalysis, hasAudio, loopRange, timeVarying, timelineDuration } from './useAudioTimeline'
 import { activePreset } from './useFrame'
 import { qrActive } from './useQr'
 
@@ -30,7 +33,7 @@ function loadScale(): string {
   return '2'
 }
 
-export type ExportKind = 'png' | 'txt' | 'html' | 'svg' | 'copyhtml' | 'copy' | 'image' | 'video' | 'gif'
+export type ExportKind = 'png' | 'txt' | 'html' | 'svg' | 'copyhtml' | 'copy' | 'image' | 'video' | 'webm' | 'gif'
 
 export const scale = ref(loadScale())
 export const busy = ref<ExportKind | null>(null)
@@ -223,25 +226,43 @@ watch(videoQuality, (v) => {
 // ---- Video and GIF of the open project (the Export tab and the header menu share these).
 
 
+/** "Loop range only" in the Export tab: video and GIF cover just the loop range. Not remembered. */
+export const rangeOnly = ref(false)
+/** The part of the timeline to export, or null for all of it. */
+function exportRange(src: FrameSource): TimeRange | null {
+  const r = rangeOnly.value ? loopRange.value : null
+  if (!r) return null
+  const end = src.duration > 0 ? Math.min(r.end, src.duration) : r.end
+  return end - r.start >= MIN_LOOP - 1e-9 ? { start: r.start, end } : null
+}
+
 /**
  * Everything the export needs from the audio state, frozen in one tick: waits for the analysis when Audio FX are on
  * (an export is never silently unmodulated), then takes the mix and the look-over-time function together.
+ * With a `range` both start at its start (the source passed to the exporter is a RangeSource, whose time 0 is there).
  */
-async function freeze(s: Settings, withSound: boolean) {
+async function freeze(s: Settings, withSound: boolean, range: TimeRange | null) {
   // The video's own sound may still be decoding (a sequence builds one from all its clips); the mix must have it.
   await whenSoundReady()
   if (!(await ensureAnalysis())) throw new Error('The sound analysis for Audio FX did not finish. Try again.')
-  return { mix: withSound ? currentMix() : null, settingsAt: timeVarying() ? captureSettingsAt(s) : undefined }
+  const full = withSound ? currentMix() : null
+  const at = timeVarying() ? captureSettingsAt(s) : undefined
+  return {
+    mix: range && full ? viewPcm(full, range.start, range.end) : full,
+    settingsAt: range && at ? (t: number) => at(t + range.start) : at,
+  }
 }
 
 /** Saves the clip as MP4 (with the project's sound when it has some and "Include sound" is on) at the current frame's size. */
 export async function saveVideoNow(src: FrameSource, s: Settings) {
   await whenSoundReady() // hasAudio below must know the video's sound
   const wantAudio = canExportAudio() && hasAudio.value && includeAudio.value
+  if (wantAudio && timelineDuration.value > MAX_MIX_SECONDS) toast.info('Sound is exported for the first 15 minutes only.')
   const frame = activePreset.value
+  const range = exportRange(src)
   const res = await run('video', async () => {
-    const { mix, settingsAt } = await freeze(s, wantAudio)
-    return recordVideo(src, s, Number(scale.value), {
+    const { mix, settingsAt } = await freeze(s, wantAudio, range)
+    return recordVideo(range ? new RangeSource(src, range.start, range.end) : src, s, Number(scale.value), {
       onProgress: (p) => (progress.value = p),
       signal: signal(),
       audio: !!mix,
@@ -260,11 +281,32 @@ export async function saveVideoNow(src: FrameSource, s: Settings) {
   }
 }
 
+/** Plays the clip once in real time into a WebM that keeps the transparent background (silent). */
+export async function saveTransparentVideoNow(src: FrameSource, s: Settings) {
+  const frame = activePreset.value
+  const range = exportRange(src)
+  const res = await run('webm', async () => {
+    const { settingsAt } = await freeze(s, false, range)
+    return recordTransparentVideo(range ? new RangeSource(src, range.start, range.end) : src, s, Number(scale.value), {
+      onProgress: (p) => (progress.value = p),
+      signal: signal(),
+      settingsAt,
+      frame,
+      watermark: markOn(),
+    })
+  }, 'Could not record the video.')
+  if (res) {
+    downloadBlob(res.blob, `${baseName()}.webm`)
+    toast.success('Transparent video downloaded (WebM, no sound).')
+  }
+}
+
 export async function saveGifNow(src: FrameSource, s: Settings) {
   const frame = activePreset.value
+  const range = exportRange(src)
   const blob = await run('gif', async () => {
-    const { settingsAt } = await freeze(s, false)
-    return exportGif(src, s, Number(scale.value), {
+    const { settingsAt } = await freeze(s, false, range)
+    return exportGif(range ? new RangeSource(src, range.start, range.end) : src, s, Number(scale.value), {
       onProgress: (p) => (progress.value = p),
       signal: signal(),
       settingsAt,

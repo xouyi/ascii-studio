@@ -1,5 +1,7 @@
 // Settings model, presets and persistence. Framework-free.
 
+import type { TextOverlay } from './textOverlay'
+
 export type ColorMode = 'color' | 'mono' | 'tint'
 export type DitherMode = 'none' | 'floyd' | 'ordered'
 export type EdgeMode = 'off' | 'over' | 'only'
@@ -132,6 +134,8 @@ export interface Settings {
    * the grid is drawn with `fxCols` characters across that same canvas. Absent = `cols`. Never validated or saved.
    */
   fxCols?: number
+  /** The text(s) on the grid at this moment (Text lane). Not a setting: only the timeline store sets it, on the per-frame copy. Never validated or saved. */
+  texts?: TextOverlay[]
 }
 
 export const DEFAULT_SETTINGS: Settings = {

@@ -3,7 +3,7 @@ import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, r
 import {
   ElfBadge, ElfButton, ElfConfigProvider, ElfDropdownMenu, ElfDropdownMenuContent, ElfDropdownMenuItem, ElfDropdownMenuShortcut, ElfDropdownMenuTrigger, ElfSheet, ElfSheetContent, ElfSheetDescription, ElfSheetHeader, ElfSheetTitle, ElfSpinner, ElfToaster, ElfTooltip, ElfTooltipContent, ElfTooltipProvider, ElfTooltipTrigger, toast,
 } from '@xouyi/elfui'
-import { Camera, ChevronDown, CircleCheck, FolderOpen, Keyboard, LoaderCircle, PanelLeft, QrCode, Redo2, TriangleAlert, Undo2 } from '@lucide/vue'
+import { Camera, ChevronDown, CircleCheck, FolderOpen, Images, Keyboard, LoaderCircle, PanelLeft, QrCode, Redo2, TriangleAlert, Undo2 } from '@lucide/vue'
 import { APP_NAME, APP_AUTHOR, ACCEPT } from './constants'
 import { loadSettings, presetSettings, PRESETS, saveSettings, type Settings } from './ascii/settings'
 import { AsciiPipeline } from './ascii/pipeline'
@@ -19,12 +19,12 @@ import PreviewStage from './components/PreviewStage.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import RecentList from './components/RecentList.vue'
 import QuickExport from './components/QuickExport.vue'
-import { selectMediaFiles } from './ascii/mediaFiles'
+import { hasFiles, selectMediaFiles } from './ascii/mediaFiles'
 import { frameCrop, frameHandlers, type FrameChoice } from './composables/useFrame'
 import { cameraStarting, cameraSupported, startCamera } from './composables/useCamera'
 import { useRecentSidebar } from './composables/useRecentSidebar'
-import { MAX_PROJECT_FILE, type Project, type ProjectKind } from './ascii/projects'
-import { currentProjectId, loadAudioFiles, loadClipFiles, loadProjectFile, projects, refreshProjects, removeProject, saveCurrent, trackFile, type AudioSnapshot, type SequenceSnapshot } from './composables/useProjects'
+import { fileKeyOf, MAX_PROJECT_FILE, type Project, type ProjectKind } from './ascii/projects'
+import { currentProjectId, loadAudioFiles, loadClipFiles, loadProjectFile, projects, projectsSupported, refreshProjects, removeProject, saveCurrent, trackFile, type AudioSnapshot, type SequenceSnapshot } from './composables/useProjects'
 import { forgetSequenceSound, SequenceSource } from './ascii/sequence'
 import { boundaryTime, cleanImageLength, cleanMotion, cleanTransition, clipLength, clipSourceIn, cloneSequence, defaultTransition, layoutSequence, MAX_SEQ_CLIPS, MIN_CLIP_LENGTH, MIN_IMAGE_LENGTH, type SeqClipSpec, type SeqKind, type SeqMotion, type SequenceSpec, type TransitionKind } from './ascii/sequenceTimeline'
 import { sequenceHandlers, sequenceState } from './composables/useSequence'
@@ -36,6 +36,7 @@ import {
 } from './composables/useAudioTimeline'
 import { isTyping, overlayOpen } from './composables/keys'
 import { busy as exportBusy, cancelExport, copyAscii, downloadPng } from './composables/useExport'
+import { runBatch } from './composables/useBatch'
 import { useProjectHistory } from './composables/useProjectHistory'
 import { QR_FREE_KEYS, qrActive, qrHandlers, qrForm, qrParams, qrScan, qrStartLook } from './composables/useQr'
 import { settingsTab } from './composables/useSettingsTab'
@@ -81,6 +82,13 @@ const { canUndo, canRedo, undo, redo, reset: resetHistoryRaw, restoring: undoing
 })
 const dragging = ref(false)
 const fileInput = ref<HTMLInputElement>()
+const batchInput = ref<HTMLInputElement>()
+function onPickBatch(e: Event) {
+  const input = e.target as HTMLInputElement
+  const files = Array.from(input.files ?? [])
+  input.value = ''
+  void runBatch(files, settings, !qr.value)
+}
 let dragDepth = 0
 let loadToken = 0
 
@@ -335,7 +343,6 @@ watch(source, (src) => {
   const timeline = !!src && src.isAnimated && !src.live
   timelineDuration.value = timeline ? src!.duration : 0
   transport.label.value = src?.name ?? ''
-  transport.canSeek.value = timeline
   if (fresh) {
     transport.time.value = 0
     transport.playing.value = false
@@ -698,6 +705,7 @@ function setSource(next: FrameSource, saved?: EditSpec | null) {
   if (next.notice) toast.warning(next.notice)
 }
 
+let warnedKeep = false
 /** 'ok': the file is open. 'failed': it could not be read (the previous project stays). 'stale': another file was opened meanwhile. */
 type OpenResult = 'ok' | 'failed' | 'stale'
 /** `temporary`: the file is a built-in demo picture, so it is never written to Recent. */
@@ -712,6 +720,19 @@ async function openFile(file: File, project?: Project, temporary = false, look?:
       return 'stale'
     }
     await closeProject()
+    if (token !== loadToken) {
+      next.dispose()
+      return 'stale'
+    }
+    // Opening a file that is already in Recent brings its saved edit, look and sound back together.
+    if (!project && !look && !temporary && next.kind !== 'demo') {
+      await refreshProjects() // the list may not be loaded yet (a file handed over from the landing page)
+      if (token !== loadToken) {
+        next.dispose()
+        return 'stale'
+      }
+      project = projects.value.find((p) => p.fileKey === fileKeyOf(file) && !p.edit?.seq)
+    }
     setSource(next, project?.edit)
     baseFile = file
     syncSeqState()
@@ -730,10 +751,18 @@ async function openFile(file: File, project?: Project, temporary = false, look?:
       currentProjectId.value = project.id
     } else if (next.kind !== 'demo' && !temporary) {
       audioRestoring = true // saves wait until it is known whether this file already has a saved project with sound
-      const kept = await trackFile(file, next.kind as ProjectKind, settings, cloneEdit(edit))
-      if (token !== loadToken) return 'stale' // another source took over meanwhile: its audio state is not ours to set
-      if (!kept && file.size > MAX_PROJECT_FILE) toast.info('This file is too large to keep in Recent.')
-      saved = kept ? projects.value.find((p) => p.id === currentProjectId.value) : undefined
+      const id = await trackFile(file, next.kind as ProjectKind, settings, cloneEdit(edit))
+      if (token !== loadToken) {
+        audioRestoring = false
+        return 'stale' // another source took over meanwhile
+      }
+      if (!id && file.size > MAX_PROJECT_FILE) toast.info('This file is too large to keep in Recent.')
+      else if (!id && projectsSupported && !warnedKeep) {
+        warnedKeep = true
+        toast.info('This file could not be saved to Recent. It stays in this session only.')
+      }
+      currentProjectId.value = id
+      saved = id ? projects.value.find((p) => p.id === id) : undefined
       audioRestoring = !!saved?.audio
     }
     if (saved?.audio && token === loadToken) void restoreAudio(saved, audioToken)
@@ -1116,17 +1145,18 @@ async function addClips(files: File[]) {
 }
 
 /** Several files as a new project: the first opens as usual, the rest are appended as clips. */
-async function openAsSequence(files: File[]) {
+async function openAsSequence(files: File[]): Promise<boolean> {
   const picked = files.slice(0, MAX_SEQ_CLIPS)
   if (files.length > picked.length) toast.info(`Only the first ${MAX_SEQ_CLIPS} files are used.`)
   let i = 0
   for (; i < picked.length; i++) {
     const r = await openFile(picked[i]!)
-    if (r === 'stale') return
+    if (r === 'stale') return false
     if (r === 'ok') break
   }
-  if (i >= picked.length) return
+  if (i >= picked.length) return false
   if (i + 1 < picked.length) await addClips(picked.slice(i + 1))
+  return true
 }
 
 /** Reopens a saved sequence: every clip file is loaded again; clips that are gone or cannot be decoded are dropped (one toast). */
@@ -1657,11 +1687,16 @@ function setFrame(choice: FrameChoice) {
 // ---- Several files at once: picking or dropping several pictures or clips puts them in a row as a sequence.
 /** Files from the picker or a drop: several pictures or clips become a sequence, a sound goes onto the timeline, one file opens. */
 function openFiles(files: File[]): boolean {
+  const sounds = files.filter(isAudioFile)
   const media = selectMediaFiles(files.filter((f) => !isAudioFile(f)))
-  if (media.files.length < 2) return false
+  if (media.files.length < 2 && !(media.files.length === 1 && sounds.length > 0)) return false
   if (media.over > 0) toast.info(`Only the first ${media.files.length} files are used.`)
   if (media.skipped > 0) toast.info(media.skipped === 1 ? '1 file was skipped: not a picture or video.' : `${media.skipped} files were skipped: not pictures or videos.`)
-  void openAsSequence(media.files)
+  // A mixed drop opens the pictures or videos first; the sounds go onto the timeline once that worked.
+  void (async () => {
+    const ok = media.files.length > 1 ? await openAsSequence(media.files) : (await openFile(media.files[0]!)) === 'ok'
+    if (ok && sounds.length > 0) await addDroppedAudio(sounds)
+  })()
   return true
 }
 function onPickMany(files: File[]) {
@@ -1681,9 +1716,6 @@ function onPick(e: Event) {
   onPickMany(files)
 }
 
-function hasFiles(e: DragEvent) {
-  return !!e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files')
-}
 function onDragEnter(e: DragEvent) {
   if (!hasFiles(e)) return
   e.preventDefault()
@@ -1877,7 +1909,6 @@ onBeforeUnmount(() => {
   clearGraveyard()
 })
 
-defineExpose({ openFile, openDemo })
 </script>
 
 <template>
@@ -1966,6 +1997,10 @@ defineExpose({ openFile, openDemo })
                   <QrCode class="size-4" aria-hidden="true" />
                   QR code
                 </ElfDropdownMenuItem>
+                <ElfDropdownMenuItem :disabled="exportBusy !== null" @select="batchInput?.click()">
+                  <Images class="size-4" aria-hidden="true" />
+                  Batch convert…
+                </ElfDropdownMenuItem>
               </ElfDropdownMenuContent>
             </ElfDropdownMenu>
             <QuickExport :source="source" :settings="settings" />
@@ -2008,6 +2043,7 @@ defineExpose({ openFile, openDemo })
           </ElfSheetContent>
         </ElfSheet>
         <input ref="fileInput" type="file" multiple class="hidden" :accept="ACCEPT" aria-label="Choose file" @change="onPick" />
+        <input ref="batchInput" type="file" multiple class="hidden" accept=".png,.jpg,.jpeg,.webp,.avif,.bmp" aria-label="Choose pictures to convert" @change="onPickBatch" />
 
         <div
           v-if="dragging"

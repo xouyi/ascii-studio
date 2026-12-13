@@ -19,21 +19,18 @@
 import qrcode from 'qrcode-generator'
 import { rampForSettings } from './charset'
 import { measureCharAspect } from './render'
-import { COLS_MAX, DEFAULT_SETTINGS, getFont, type CharsetId, type Settings } from './settings'
+import { COLS_MAX, DEFAULT_SETTINGS, getFont, type Settings } from './settings'
 
-export type QrStyle = 'blocks' | 'ascii'
 export type QrMode = 'plain' | 'halftone' | 'window'
 
 /** What the dialog was filled in with (kept by the app, so editing a code starts from it). */
 export interface QrParams {
   text: string
-  style: QrStyle
   picture: { blob: Blob; name: string } | null
 }
 
 export interface QrInput {
   text: string
-  style: QrStyle
   /** A still picture to work into the code. */
   picture?: Blob | null
   /** Font of the look the code is made for (its glyph shape decides the module geometry). */
@@ -45,8 +42,6 @@ export interface QrMade {
   /** The starting look: dark ink on light paper, Look values that keep the code readable. */
   look: Settings
   mode: QrMode
-  /** Modules on one side, without the quiet zone. */
-  modules: number
 }
 
 /** Bytes of UTF-8 text that fit a code of version 1..12 (byte mode), by error correction level. */
@@ -68,15 +63,9 @@ export function qrMaxBytes(withPicture: boolean): number {
   return CAPACITY[withPicture ? 'H' : 'M'][MAX_VERSION - 1]!
 }
 
-/**
- * Per style: the ink range the picture may use around the centre of a module (halftone; the centre dot has the full range,
- * so it stays readable against the picture) and the glyphs. Chosen by decoding: wider ranges lose scans, narrower ones the picture.
- * ASCII uses the heaviest bold glyph for dark and few shades, so a module still reads as dark when the glyphs are blurred.
- */
-const TUNE: Record<QrStyle, { lo: number; hi: number; bold: boolean; charset: CharsetId; chars: string }> = {
-  blocks: { lo: 0.08, hi: 0.8, bold: false, charset: 'blocks', chars: '' },
-  ascii: { lo: 0.1, hi: 0.8, bold: true, charset: 'custom', chars: ' .oQ' },
-}
+/** The ink range the picture may use around the centre of a module (halftone; the centre dot has the full range,
+ * so it stays readable against the picture). Chosen by decoding: wider ranges lose scans, narrower ones the picture. */
+const TUNE = { lo: 0.08, hi: 0.8 }
 /** Share of the code's width that the picture window takes (window layout); more than that stops decoding reliably. */
 const WINDOW = 0.36
 /** The window's darkest ink. */
@@ -194,15 +183,14 @@ function dither(ink: Float32Array, w: number, h: number, levels: number, lo: num
 export async function createQr(input: QrInput): Promise<QrMade> {
   const bytes = qrBytes(input.text)
   if (bytes === 0) throw new Error('Enter some text.')
-  const tune = TUNE[input.style]
   const hasPicture = !!input.picture
 
   const look: Settings = {
     ...DEFAULT_SETTINGS,
     fontId: input.fontId,
-    charset: tune.charset,
-    bold: tune.bold,
-    customChars: tune.chars,
+    charset: 'blocks',
+    bold: false,
+    customChars: '',
     colorMode: 'mono',
     monoColor: '#14110d',
     bgColor: '#f4f0e6',
@@ -262,7 +250,7 @@ export async function createQr(input: QrInput): Promise<QrMade> {
     const ys = [0, Math.floor((b - ch) / 2), Math.floor((b - ch) / 2) + ch]
     const hs = [ys[1]!, ch, b - ys[2]!]
     const S = 3 * n
-    const sub = dither(await pictureInk(input.picture!, S, S), S, S, levels, tune.lo, tune.hi)
+    const sub = dither(await pictureInk(input.picture!, S, S), S, S, levels, TUNE.lo, TUNE.hi)
     for (let r = 0; r < n; r++) {
       for (let c = 0; c < n; c++) {
         const dark = qr.isDark(r, c)
@@ -320,5 +308,5 @@ export async function createQr(input: QrInput): Promise<QrMade> {
   cv.width = cv.height = 0
   if (!blob) throw new Error('The code could not be drawn.')
   look.cols = cols
-  return { file: new File([blob], `qr-${randomId()}.png`, { type: 'image/png' }), look, mode, modules: n }
+  return { file: new File([blob], `qr-${randomId()}.png`, { type: 'image/png' }), look, mode }
 }

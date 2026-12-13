@@ -1,5 +1,5 @@
 // Mixing and PCM helpers. Pure: no DOM, no Web Audio.
-import { ENGINE_RATE, MAX_MIX_SECONDS, originalWindow, type AudioClipSpec, type AudioSpec, type Pcm } from './types'
+import { ENGINE_RATE, MAX_MIX_SECONDS, originalWindow, type AudioSpec, type Pcm } from './types'
 
 /** Samples per channel (0 for an empty Pcm). */
 export function pcmLength(pcm: Pcm): number {
@@ -9,25 +9,6 @@ export function pcmLength(pcm: Pcm): number {
 export function pcmDuration(pcm: Pcm): number {
   return pcm.sampleRate > 0 ? pcmLength(pcm) / pcm.sampleRate : 0
 }
-/** End of a clip on the timeline (s): start + duration. */
-export function clipEnd(clip: AudioClipSpec): number {
-  return clip.start + clip.duration
-}
-
-/** Digital silence, stereo by default. */
-export function silence(duration: number, sampleRate = ENGINE_RATE, channels = 2): Pcm {
-  const n = Math.max(0, Math.round((Number.isFinite(duration) ? duration : 0) * sampleRate))
-  return { sampleRate, channels: Array.from({ length: channels }, () => new Float32Array(n)) }
-}
-
-/** The part of `pcm` between `from` and `to` seconds (clamped). Copies the samples. */
-export function slicePcm(pcm: Pcm, from: number, to: number): Pcm {
-  const n = pcmLength(pcm)
-  const a = Math.min(n, Math.max(0, Math.round(from * pcm.sampleRate)))
-  const b = Math.min(n, Math.max(a, Math.round(to * pcm.sampleRate)))
-  return { sampleRate: pcm.sampleRate, channels: pcm.channels.map((c) => c.slice(a, b)) }
-}
-
 /**
  * The part of `pcm` between `from` and `to` seconds as VIEWS on the same samples (no copy, so it costs nothing per call and
  * is safe to repeat while a trim handle is dragged). Null when the range is empty; `pcm` itself when it covers everything.
@@ -39,44 +20,6 @@ export function viewPcm(pcm: Pcm, from: number, to: number): Pcm | null {
   if (b <= a) return null
   if (a === 0 && b === n) return pcm
   return { sampleRate: pcm.sampleRate, channels: pcm.channels.map((c) => c.subarray(a, b)) }
-}
-
-/** Always 2 channels; a mono source is centred by duplicating it (the two arrays are the same object: do not write to them). */
-export function toStereo(pcm: Pcm): Pcm {
-  const l = pcm.channels[0] ?? new Float32Array(0)
-  return { sampleRate: pcm.sampleRate, channels: [l, pcm.channels[1] ?? l] }
-}
-
-/** Average of the channels (a new array for stereo; the source array itself for mono). */
-export function toMono(pcm: Pcm): Float32Array {
-  const l = pcm.channels[0] ?? new Float32Array(0)
-  const r = pcm.channels[1]
-  if (!r) return l
-  const out = new Float32Array(l.length)
-  for (let i = 0; i < out.length; i++) out[i] = (l[i]! + r[i]!) * 0.5
-  return out
-}
-
-/** Linear-interpolation resampler (no anti-alias filter; decoded audio is already at the engine rate, so this is a fallback). */
-export function resample(pcm: Pcm, sampleRate: number): Pcm {
-  if (pcm.sampleRate === sampleRate) return pcm
-  const n = pcmLength(pcm)
-  const ratio = pcm.sampleRate / sampleRate
-  const outN = Math.floor(n / ratio)
-  return {
-    sampleRate,
-    channels: pcm.channels.map((c) => {
-      const out = new Float32Array(outN)
-      for (let i = 0; i < outN; i++) {
-        const p = i * ratio
-        const i0 = Math.floor(p)
-        const f = p - i0
-        const a = c[i0]!
-        out[i] = a + ((c[i0 + 1] ?? a) - a) * f
-      }
-      return out
-    }),
-  }
 }
 
 /**

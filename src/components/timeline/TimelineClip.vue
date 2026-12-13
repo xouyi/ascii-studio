@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { audioSpec, updateClip } from '../../composables/useAudioTimeline'
 import type { AudioClipSpec } from '../../ascii/audio/types'
 import ClipWaveform from './ClipWaveform.vue'
-import { clearSnapGuide, guideFor } from './snapGuide'
+import { guideFor } from './snapGuide'
+import { SNAP_PX, usePointerDrag, type DragBase } from './usePointerDrag'
 import { dragFade, fadeHandlePx, formatTime, limitGroupDelta, moveClip, trimLeft, trimRight } from './timelineMath'
 
 // One block on an audio lane. Pointer drags (mouse, touch, pen) change the clip through updateClip, always computed
@@ -48,38 +49,22 @@ const label = computed(
 )
 
 type Part = 'body' | 'left' | 'right' | 'fade-in' | 'fade-out'
-interface Drag {
+interface Drag extends DragBase {
   part: Part
-  pid: number
-  x0: number
-  moved: boolean
-  lastX: number
-  alt: boolean
   orig: AudioClipSpec
-  el: HTMLElement
   /** Body drag of one of several selected clips: every one's values at the start (this clip included). */
   group: AudioClipSpec[]
   /** A plain press on a selected group member only narrows the selection when it turns out to be a click. */
   clickSelects: boolean
 }
-let drag: Drag | null = null
-let raf = 0
 /** The part being dragged once the drag really moves (drives the time label). */
 const dragPart = ref<Part | null>(null)
 const dragText = computed(() => {
   if (dragPart.value === 'body') return formatTime(props.origin + props.clip.start, 1)
   return dragPart.value === 'left' || dragPart.value === 'right' ? formatTime(props.clip.duration, 1) : ''
 })
-const SNAP_PX = 8
-const START_PX = 3
 
 function apply(d: Drag) {
-  if (!d.moved && Math.abs(d.lastX - d.x0) < START_PX) return
-  if (!d.moved) {
-    d.moved = true
-    dragPart.value = d.part
-    emit('drag', true)
-  }
   const dt = (d.lastX - d.x0) / props.pps
   const o = d.orig
   const tg = d.alt ? [] : props.targets()
@@ -106,19 +91,8 @@ function apply(d: Drag) {
   } else if (d.part === 'fade-in') updateClip(o.id, { fadeIn: dragFade(o.fadeIn, dt, o.duration, 'in') })
   else updateClip(o.id, { fadeOut: dragFade(o.fadeOut, dt, o.duration, 'out') })
 }
-function frame() {
-  raf = 0
-  if (drag) apply(drag)
-}
-function finish(revert: boolean) {
-  const d = drag
-  if (!d) return
-  drag = null
-  if (raf) cancelAnimationFrame(raf)
-  raf = 0
-  window.removeEventListener('keydown', onEsc, true)
+function end(d: Drag, revert: boolean) {
   dragPart.value = null
-  clearSnapGuide()
   if (d.moved) {
     if (revert) {
       for (const g of d.group) updateClip(g.id, { start: g.start })
@@ -128,22 +102,19 @@ function finish(revert: boolean) {
     emit('drag', false)
   }
 }
-
-// Escape during a drag puts the values from its start back; the capture phase and stopPropagation keep the timeline's own Escape (deselect) out of it.
-function onEsc(e: KeyboardEvent) {
-  if (e.key !== 'Escape' || !drag) return
-  e.preventDefault()
-  e.stopPropagation()
-  const d = drag
-  finish(true)
-  try {
-    if (d.el.hasPointerCapture?.(d.pid)) d.el.releasePointerCapture(d.pid)
-  } catch {
-    /* already released */
-  }
-}
+const { begin, move, up, cancel, lost, active } = usePointerDrag<Drag>({
+  apply,
+  start: (d) => {
+    dragPart.value = d.part
+    emit('drag', true)
+  },
+  end,
+  afterUp: (d) => {
+    if (d.clickSelects && !d.moved) emit('select', props.clip.id, false)
+  },
+})
 function down(e: PointerEvent) {
-  if (drag) return
+  if (active()) return
   if (e.pointerType === 'mouse' && e.button !== 0) return
   const root = e.currentTarget as HTMLElement
   const part = ((e.target as HTMLElement).dataset?.part as Part | undefined) ?? 'body'
@@ -157,50 +128,9 @@ function down(e: PointerEvent) {
   const grouped = part === 'body' && !!props.group && props.group.length > 1 && props.group.includes(props.clip.id)
   if (!grouped) emit('select', props.clip.id, false)
   root.focus({ preventScroll: true })
-  try {
-    root.setPointerCapture(e.pointerId)
-  } catch {
-    /* pointer already gone */
-  }
-  drag = { part, pid: e.pointerId, x0: e.clientX, moved: false, lastX: e.clientX, alt: e.altKey, orig: { ...props.clip }, el: root, group: grouped ? audioSpec.clips.filter((c) => props.group!.includes(c.id)).map((c) => ({ ...c })) : [], clickSelects: grouped }
-  window.addEventListener('keydown', onEsc, true)
+  begin(e, root, { part, orig: { ...props.clip }, group: grouped ? audioSpec.clips.filter((c) => props.group!.includes(c.id)).map((c) => ({ ...c })) : [], clickSelects: grouped })
   e.preventDefault()
 }
-function move(e: PointerEvent) {
-  const d = drag
-  if (!d || e.pointerId !== d.pid) return
-  d.lastX = e.clientX
-  d.alt = e.altKey
-  if (!raf) raf = requestAnimationFrame(frame)
-}
-function up(e: PointerEvent) {
-  const d = drag
-  if (!d || e.pointerId !== d.pid) return
-  d.lastX = e.clientX
-  d.alt = e.altKey
-  if (raf) cancelAnimationFrame(raf)
-  raf = 0
-  apply(d)
-  release(e)
-  finish(false)
-  if (d.clickSelects && !d.moved) emit('select', props.clip.id, false)
-}
-function cancel(e: PointerEvent) {
-  const d = drag
-  if (!d || e.pointerId !== d.pid) return
-  release(e)
-  finish(true)
-}
-function release(e: PointerEvent) {
-  const el = e.currentTarget as HTMLElement | null
-  if (el?.hasPointerCapture?.(e.pointerId)) el.releasePointerCapture(e.pointerId)
-}
-// Capture lost without up/cancel (element removed, browser took the pointer): keep what the drag did so far.
-function lost(e: PointerEvent) {
-  if (drag && e.pointerId === drag.pid) finish(false)
-}
-onBeforeUnmount(() => finish(false))
-
 function key(e: KeyboardEvent) {
   if (e.target !== e.currentTarget) return
   if (e.key === 'Enter') {

@@ -11,7 +11,7 @@ defineProps<{ fontId: string }>()
 
 // The fields live in the store, so what was typed stays when the tab is left and comes back.
 const draft = computed({
-  get: (): QrParams => qrForm.value ?? { text: '', style: 'blocks', picture: null },
+  get: (): QrParams => qrForm.value ?? { text: '', picture: null },
   set: (v) => (qrForm.value = v),
 })
 

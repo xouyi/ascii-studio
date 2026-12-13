@@ -11,12 +11,6 @@ const fin = (v: number, d = 0) => (Number.isFinite(v) ? v : d)
 
 export const MAX_PPS = 400
 
-export function timeToPx(t: number, pps: number): number {
-  return t * pps
-}
-export function pxToTime(px: number, pps: number): number {
-  return pps > 0 ? px / pps : 0
-}
 /** Pixels per second that fit `duration` into `width` px (0 when either is unknown). */
 export function fitPps(width: number, duration: number): number {
   return width > 0 && duration > 0 ? width / duration : 0
@@ -221,8 +215,6 @@ export function limitGroupDelta(starts: number[], delta: number, timelineEnd = 0
 // Engine times ("output time") start at the first kept frame; the ruler starts at the source's 0. With `origin` = the
 // trim start, a time t of the engine sits at origin + t on the ruler.
 
-/** Ruler time of an engine time. */
-export const toRuler = (t: number, origin: number) => origin + t
 /** Engine time of a ruler time, kept inside the kept range [0, duration] (clicking outside seeks to the nearest edge). */
 export function fromRuler(r: number, origin: number, duration: number): number {
   return clamp(fin(r) - origin, 0, Math.max(0, duration))

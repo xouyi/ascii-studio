@@ -4,7 +4,7 @@
 
 import type { FrameReader, FrameScan, FrameSource } from './source'
 import { cleanStillLength } from './audio/clips'
-import { cloneSequence, sanitizeSequence, type SequenceSpec } from './sequenceTimeline'
+import { END_GUARD, cloneSequence, sanitizeSequence, type SequenceSpec } from './sequenceTimeline'
 import { migrateRatio, presetOf, type SizePresetId } from './frames'
 import { LoopSource, MAX_LOOP_SECONDS, cleanLoop } from './loopSource'
 
@@ -417,9 +417,6 @@ class CropSource implements FrameSource {
     this.inner.dispose()
   }
 }
-
-/** Never shorter than this inside a trimmed clip when seeking to its very end (stays on the last frame). */
-const END_GUARD = 1e-3
 
 class TrimSource implements FrameSource {
   readonly duration: number

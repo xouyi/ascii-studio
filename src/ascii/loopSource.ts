@@ -9,6 +9,7 @@
 //  - `release()` detaches the wrapper WITHOUT touching the inner clip (the app builds a new wrapper after every edit).
 
 import { clampClock, clockEnded, clockTime, type FrameSource } from './source'
+import { END_GUARD } from './sequenceTimeline'
 import { MAX_MIX_SECONDS } from './audio/types'
 
 /** Longest a looped project may be (the engine's mix cap). */
@@ -17,9 +18,6 @@ export const MAX_LOOP_SECONDS = MAX_MIX_SECONDS
 export const MIN_LOOP_EXTRA = 0.01
 /** The inner clip may differ this much (s) from where the clock says before it is moved. */
 const DRIFT = 0.25
-/** Never seek to the very end of a pass: stays on its last frame. */
-const END_GUARD = 1e-3
-
 /** A usable loop length for a clip of `kept` seconds: > kept (by MIN_LOOP_EXTRA), at most MAX_LOOP_SECONDS; null otherwise. Pure. */
 export function cleanLoop(v: unknown, kept: number): number | null {
   if (typeof v !== 'number' || !Number.isFinite(v) || !(kept > 0)) return null
@@ -142,7 +140,7 @@ export class LoopSource implements FrameSource {
       this.isPlaying = false
       this.inner.pause()
       // The inner clip rests on the last frame of the last pass, so a paused read of `time` is the end.
-      void this.inner.seek(loopMap(this.pos, this.kept, this.duration).local).then(() => {
+      void this.inner.seek(loopMap(this.pos, this.kept, this.duration).local + (this.frameTimes ? 1e-6 : 0)).then(() => {
         this.emit()
         const done = this.once
         this.once = null
@@ -230,7 +228,7 @@ export class LoopSource implements FrameSource {
     const m = loopMap(this.pos, this.kept, this.duration)
     this.pass = m.pass
     if (this.isPlaying) this.anchor()
-    await this.inner.seek(m.local)
+    await this.inner.seek(m.local + (this.frameTimes ? 1e-6 : 0))
     if (!this.disposed) this.emit()
   }
 

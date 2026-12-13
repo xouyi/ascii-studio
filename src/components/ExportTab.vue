@@ -3,15 +3,15 @@ import { computed, ref, watch } from 'vue'
 import {
   ElfButton, ElfDropdownMenu, ElfDropdownMenuContent, ElfDropdownMenuItem, ElfDropdownMenuTrigger, ElfEmpty, ElfEmptyHeader, ElfEmptyTitle, ElfProgress, ElfTooltip, ElfTooltipContent, ElfTooltipTrigger,
 } from '@xouyi/elfui'
-import { canCopyImage, canExportAudio, canExportVideo, exportSize, isVideoQuality, planGif, planVideo, VIDEO_QUALITY_OPTIONS, videoBitrate, videoSize } from '../ascii/export'
+import { canCopyImage, canExportAudio, canExportTransparentVideo, canExportVideo, exportSize, isVideoQuality, planGif, planVideo, VIDEO_QUALITY_OPTIONS, videoBitrate, videoSize } from '../ascii/export'
 import { videoLengthProblem } from '../ascii/frames'
 import type { Settings } from '../ascii/settings'
 import type { FrameSource } from '../ascii/source'
 import {
-  busy, cancelExport, copyAscii, copyHtml, includeAudio, copyPicture, downloadHtml, downloadPng, downloadSvg, downloadText, progress, remainingText, saveGifNow, saveVideoNow, scale, SCALE_OPTIONS, videoQuality, watermark,
+  busy, cancelExport, copyAscii, copyHtml, includeAudio, copyPicture, downloadHtml, downloadPng, downloadSvg, downloadText, progress, rangeOnly, remainingText, saveGifNow, saveTransparentVideoNow, saveVideoNow, scale, SCALE_OPTIONS, videoQuality, watermark,
 } from '../composables/useExport'
 import { activePreset, chooseFrame, frameCrop } from '../composables/useFrame'
-import { hasAudio, timelineDuration } from '../composables/useAudioTimeline'
+import { hasAudio, loopRange, timelineDuration } from '../composables/useAudioTimeline'
 import { qrActive } from '../composables/useQr'
 import { ChevronDown, Info } from '@lucide/vue'
 import SelectField from './SelectField.vue'
@@ -21,6 +21,7 @@ import SwitchField from './SwitchField.vue'
 const props = defineProps<{ source: FrameSource | null; settings: Settings }>()
 
 const videoChoice = canExportVideo()
+const webmChoice = canExportTransparentVideo()
 const imageCopy = canCopyImage()
 const audioChoice = canExportAudio()
 /** The sound switch appears whenever something would be heard (the video's own sound or an added clip). */
@@ -86,6 +87,7 @@ const lengthWarning = computed(() => {
 })
 
 const onVideo = () => props.source && saveVideoNow(props.source, props.settings)
+const onWebm = () => props.source && saveTransparentVideoNow(props.source, props.settings)
 const onGif = () => props.source && saveGifNow(props.source, props.settings)
 </script>
 
@@ -148,6 +150,8 @@ const onGif = () => props.source && saveGifNow(props.source, props.settings)
       <p v-if="!videoChoice" class="text-xs text-warning-text">This browser cannot export video.</p>
       <template v-else>
         <ElfButton variant="outline" class="w-full max-lg:h-10" :loading="busy === 'video'" :disabled="!!busy" @click="onVideo">Save video</ElfButton>
+        <ElfButton v-if="webmChoice && settings.transparentBg" variant="outline" class="w-full max-lg:h-10" :loading="busy === 'webm'" :disabled="!!busy" @click="onWebm">Save transparent video (WebM)</ElfButton>
+        <SwitchField v-if="loopRange" v-model="rangeOnly" label="Loop range only" />
         <SwitchField v-if="audioOffer" v-model="includeAudio" label="Include sound" />
         <SelectField v-model="qualityModel" label="Video quality" :options="VIDEO_QUALITY_OPTIONS" />
         <div v-if="videoPx && videoEst" class="grid min-w-0 gap-1 text-xs text-muted-foreground tabular-nums">
@@ -162,6 +166,7 @@ const onGif = () => props.source && saveGifNow(props.source, props.settings)
     <section v-if="source.isAnimated" class="grid min-w-0 grid-cols-1 gap-2 border-t border-border pt-4" aria-labelledby="export-gif">
       <h3 id="export-gif" class="text-xs font-medium text-muted-foreground">GIF</h3>
       <ElfButton variant="outline" class="w-full max-lg:h-10" :loading="busy === 'gif'" :disabled="!!busy" @click="onGif">Save GIF</ElfButton>
+      <SwitchField v-if="loopRange" v-model="rangeOnly" label="Loop range only" />
       <div v-if="gifPlan" class="grid min-w-0 gap-1 text-xs text-muted-foreground tabular-nums">
         <p class="break-words">{{ gifPlan.frames.length }} frames, {{ gifPlan.width }} x {{ gifPlan.height }} px</p>
         <p v-for="n in gifPlan.notices" :key="n" class="break-words text-warning-text">{{ n }}</p>

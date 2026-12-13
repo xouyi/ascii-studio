@@ -221,7 +221,8 @@ export interface SeqSegment {
   black: boolean
 }
 
-const END_GUARD = 1e-3
+/** Never seek to the very end of a clip: stays on its last frame. */
+export const END_GUARD = 1e-3
 const localOf = (L: SeqLayout, i: number, t: number) => clamp(t - L.starts[i]!, 0, Math.max(0, L.lens[i]! - END_GUARD))
 
 /**
@@ -257,13 +258,6 @@ export function segmentsAt(L: SeqLayout, t: number): SeqSegment[] {
   return [{ index: k, local, alpha, black: alpha < 1 }]
 }
 
-/** Clips that are on screen at some moment of [from, to] (sequence time); used to know which sources to prepare. */
-export function clipsBetween(L: SeqLayout, from: number, to: number): number[] {
-  const out: number[] = []
-  for (let i = 0; i < L.lens.length; i++) if (L.starts[i]! <= to && L.starts[i]! + L.lens[i]! >= from) out.push(i)
-  return out
-}
-
 // ------------------------------------------------------------------------------ sound
 
 /** Length (s) of the fade-in at the start of clip i's sound: matches its picture. */
@@ -282,17 +276,6 @@ export function rampOut(L: SeqLayout, i: number): number {
   if (L.kinds[i] === 'fade') return d / 2
   return CUT_RAMP
 }
-/** Gain of clip i's sound at `local` seconds into the clip (linear ramps; a crossfade's two sounds sum to 1). */
-export function clipGain(L: SeqLayout, i: number, local: number): number {
-  const a = rampIn(L, i)
-  const b = rampOut(L, i)
-  let g = 1
-  if (a > 0 && local < a) g *= Math.max(0, local) / a
-  const rem = L.lens[i]! - local
-  if (b > 0 && rem < b) g *= Math.max(0, rem) / b
-  return g
-}
-
 export interface SeqSoundSource {
   /** Where the clip's sound begins in the file (s). */
   srcIn: number

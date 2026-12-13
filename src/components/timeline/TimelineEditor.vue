@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElfButton, ElfContextMenu, ElfContextMenuContent, ElfContextMenuItem, ElfContextMenuSeparator, ElfContextMenuShortcut, ElfContextMenuTrigger, ElfPopover, ElfPopoverContent, ElfPopoverTrigger, ElfSlider, ElfTooltip, ElfTooltipContent, ElfTooltipTrigger } from '@xouyi/elfui'
-import { Activity, AudioLines, Drum, ChevronDown, ChevronUp, Film, Image, Music, Palette, Pause, Play, Plus, Repeat, RotateCcw, Volume1, Volume2, VolumeX, ZoomIn, ZoomOut } from '@lucide/vue'
+import { Activity, AudioLines, Drum, ChevronDown, ChevronUp, Film, Image, Music, Palette, Pause, Play, Plus, Repeat, RotateCcw, Type, Volume1, Volume2, VolumeX, ZoomIn, ZoomOut } from '@lucide/vue'
 import { MIN_TRIM } from '../../ascii/edit'
+import { hasFiles } from '../../ascii/mediaFiles'
 import { MAX_CLIPS, MIN_CLIP_DURATION, originalWindow } from '../../ascii/audio/types'
 import { pcmDuration } from '../../ascii/audio'
 import { MAX_REGIONS, moveRegion, type RegionKind } from '../../ascii/regions'
 import {
-  addClipFromFile, addRegion, audioSpec, busy, clearLoopRange, clearRegionSelection, clipAudioLength, duplicateClip, duplicateRegion, editingFxRegion, editingLookRegion, effectiveRegionEnd, hasAudio, loopRange, originalPcm, previewMuted,
+  addClipFromFile, addRegion, audioSpec, busy, clearLoopRange, clearRegionSelection, clipAudioLength, duplicateClip, duplicateRegion, editingFxRegion, editingLookRegion, editingTextRegion, effectiveRegionEnd, hasAudio, loopRange, originalPcm, previewMuted,
   previewVolume, removeClip, removeRegion, selectedRegion, selectRegion, setLoopRange, setOriginal, setPreviewVolume, splitClip, splitRegion, updateRegion,
   stillState, timelineDuration, transport, updateClip, videoTrim,
 } from '../../composables/useAudioTimeline'
@@ -21,6 +22,7 @@ import ClipInspector from './ClipInspector.vue'
 import ClipWaveform from './ClipWaveform.vue'
 import FxRegionInspector from './FxRegionInspector.vue'
 import LookRegionInspector from './LookRegionInspector.vue'
+import TextRegionInspector from './TextRegionInspector.vue'
 import MultiInspector from './MultiInspector.vue'
 import RegionClip from './RegionClip.vue'
 import SequenceInspector from './SequenceInspector.vue'
@@ -76,6 +78,7 @@ const clipEnd = computed(() => (still.value ? kept.value : looping.value ? Math.
 const clips = computed(() => audioSpec.clips)
 const lookRegions = computed(() => audioSpec.lookRegions)
 const fxRegions = computed(() => audioSpec.fxRegions)
+const textRegions = computed(() => audioSpec.textRegions)
 /** The picture track is a sequence of clips: one block per clip, no trim of the whole. */
 const seqActive = sequenceState.active
 const extent = computed(() => clips.value.reduce((m, c) => Math.max(m, origin.value + c.start + c.duration), Math.max(total.value, origin.value + kept.value)))
@@ -299,8 +302,8 @@ function trimTargets(): number[] {
 }
 
 // ------------------------------------------------------------ regions (Look / Audio FX)
-const regionsFull = (kind: RegionKind) => (kind === 'look' ? lookRegions.value : fxRegions.value).length >= MAX_REGIONS
-const regionList = (kind: RegionKind) => (kind === 'look' ? lookRegions.value : fxRegions.value)
+const regionList = (kind: RegionKind) => (kind === 'look' ? lookRegions.value : kind === 'fx' ? fxRegions.value : textRegions.value)
+const regionsFull = (kind: RegionKind) => regionList(kind).length >= MAX_REGIONS
 /** Selects a region; when the user picked it, the playhead goes into it and the side panel shows its tab. */
 function pickRegion(kind: RegionKind, id: string, user = true) {
   rawSelectedId.value = null
@@ -309,8 +312,8 @@ function pickRegion(kind: RegionKind, id: string, user = true) {
   const r = regionList(kind).find((x) => x.id === id)
   if (!r || !user) return
   const t = transport.time.value
-  if (t < r.start || t > r.end) transport.seek(r.start)
-  settingsTab.value = kind === 'look' ? 'look' : 'audiofx'
+  if (t < r.start || t > effectiveRegionEnd(r)) transport.seek(r.start)
+  if (kind !== 'text') settingsTab.value = kind === 'look' ? 'look' : 'audiofx'
 }
 /** The base look counts as selected while no clip or region is, and the side panel shows the Look or Presets tab. */
 const baseSelected = computed(() => !selectedRegion.value && selectedId.value === null && (settingsTab.value === 'look' || settingsTab.value === 'presets'))
@@ -340,7 +343,7 @@ const othersOf = (kind: RegionKind, id: string) => () => regionList(kind).filter
 function regionTargets(kind: RegionKind): number[] {
   const out = [transport.time.value, 0, kept.value]
   for (const c of clips.value) out.push(c.start, c.start + c.duration)
-  for (const r of regionList(kind === 'look' ? 'fx' : 'look')) out.push(r.start, effectiveRegionEnd(r))
+  for (const k of ['look', 'fx', 'text'] as const) if (k !== kind) for (const r of regionList(k)) out.push(r.start, effectiveRegionEnd(r))
   out.push(...visBeats.value)
   return out
 }
@@ -374,7 +377,6 @@ function onPick(e: Event) {
 }
 
 const over = ref(false)
-const hasFiles = (e: DragEvent) => !!e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files')
 // Drags over the panel never reach the app's "drop a picture" handler (that one lives on window).
 function onDragEnter(e: DragEvent) {
   if (!hasFiles(e)) return
@@ -840,6 +842,18 @@ onBeforeUnmount(() => {
           </ElfTooltipTrigger>
           <ElfTooltipContent>{{ regionsFull('fx') ? `Up to ${MAX_REGIONS} audio FX regions` : 'Add an audio FX region: its own sound reactions between two times' }}</ElfTooltipContent>
         </ElfTooltip>
+        <ElfTooltip>
+          <ElfTooltipTrigger as-child>
+            <span class="inline-flex">
+              <ElfButton variant="subtle" size="sm" class="h-7 gap-1 px-2 text-xs text-info max-lg:h-9" :disabled="regionsFull('text')" aria-label="Add text region" @click="addNewRegion('text')">
+                <Type class="size-3.5 sm:hidden" />
+                <Plus class="size-3.5 max-sm:hidden" />
+                <span class="max-sm:hidden">Text</span>
+              </ElfButton>
+            </span>
+          </ElfTooltipTrigger>
+          <ElfTooltipContent>{{ regionsFull('text') ? `Up to ${MAX_REGIONS} text regions` : 'Add a text region: a caption written into the picture' }}</ElfTooltipContent>
+        </ElfTooltip>
       </template>
       <span v-if="!slim" class="ml-auto flex items-center gap-0.5">
         <span v-if="!collapsed" class="flex items-center gap-0.5 max-sm:hidden">
@@ -938,6 +952,31 @@ onBeforeUnmount(() => {
                 :max="kept"
                 :targets="() => regionTargets('fx')"
                 :others="othersOf('fx', r.id)"
+                @select="pickRegion"
+                @drag="onOtherDrag"
+              />
+            </div>
+          </div>
+
+          <div class="flex border-b border-border" :style="{ height: `${REGION_LANE}px` }">
+            <div class="sticky left-0 z-30 flex w-9 shrink-0 cursor-default items-center gap-1.5 border-r border-border bg-card px-1.5 text-[11px] text-muted-foreground sm:w-36">
+              <Type class="mx-auto size-4 shrink-0 text-info sm:mx-0" />
+              <span class="hidden min-w-0 flex-1 truncate sm:inline">Text</span>
+            </div>
+            <div class="relative shrink-0 bg-muted/30" :style="{ width: `${contentW}px` }" @pointerdown.self="laneDown">
+              <RegionClip
+                v-for="r in textRegions"
+                :key="r.id"
+                :region="r"
+                kind="text"
+                :pps="pps"
+                :height="REGION_LANE"
+                :selected="selectedRegion?.kind === 'text' && selectedRegion.id === r.id"
+                :origin="origin"
+                :end="effectiveRegionEnd(r)"
+                :max="kept"
+                :targets="() => regionTargets('text')"
+                :others="othersOf('text', r.id)"
                 @select="pickRegion"
                 @drag="onOtherDrag"
               />
@@ -1122,6 +1161,7 @@ onBeforeUnmount(() => {
         <MultiInspector v-if="multiKind" :kind="multiKind" :ids="selectedAll" />
         <LookRegionInspector v-else-if="editingLookRegion" :region="editingLookRegion" @select="pickRegion('look', $event, false)" />
         <FxRegionInspector v-else-if="editingFxRegion" :region="editingFxRegion" @select="pickRegion('fx', $event, false)" />
+        <TextRegionInspector v-else-if="editingTextRegion" :region="editingTextRegion" @select="pickRegion('text', $event, false)" />
         <BaseLookInspector v-else-if="baseSelected" @add="addNewRegion('look')" />
         <SequenceInspector v-else-if="selectedSeq" :clip="selectedSeq" @select="selectedId = $event" />
         <VideoInspector v-else-if="selectedId === VIDEO && !still && !seqActive" @select="selectedId = $event" />

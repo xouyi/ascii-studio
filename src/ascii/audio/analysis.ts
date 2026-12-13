@@ -483,14 +483,7 @@ export function beatTimes(env: Envelopes): number[] {
   return out
 }
 
-/** Envelopes of the whole of `pcm`: 20 ms-spaced (rate 60) frames of 43 ms (2048 samples at 48 kHz), 5 minutes of stereo in about a second. */
-export function analyse(pcm: Pcm, rate = ANALYSIS_RATE): Envelopes {
-  const a = createAnalyser(pcm, rate)
-  a.run(a.total + 2)
-  return a.result()
-}
-
-/** Same as `analyse`, but yields to the event loop about every `sliceMs`; `isCancelled()` aborts it (resolves null). */
+/** Envelopes of the whole of `pcm`: 20 ms-spaced (rate 60) frames of 43 ms (2048 samples at 48 kHz), 5 minutes of stereo in about a second; yields to the event loop about every `sliceMs`; `isCancelled()` aborts it (resolves null). */
 export async function analyseAsync(pcm: Pcm, rate = ANALYSIS_RATE, isCancelled: () => boolean = () => false, sliceMs = 24): Promise<Envelopes | null> {
   const a = createAnalyser(pcm, rate)
   for (;;) {
@@ -504,12 +497,6 @@ export async function analyseAsync(pcm: Pcm, rate = ANALYSIS_RATE, isCancelled: 
     if (finished) return a.result()
     await new Promise<void>((r) => setTimeout(r, 0))
   }
-}
-
-/** An all-zero set of envelopes of `length` frames. */
-export function emptyEnvelopes(length = 0, rate = ANALYSIS_RATE): Envelopes {
-  const z = () => new Float32Array(length)
-  return { rate, length, bass: z(), mid: z(), treble: z(), level: z(), beat: z() }
 }
 
 /** The value of `band` at time `t` (s): linear interpolation between frames, clamped to the ends, O(1). 0 when empty. */

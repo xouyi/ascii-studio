@@ -52,6 +52,9 @@ export function snapshot(source: FrameSource, when = new Date()): { canvas: HTML
   return { canvas, file }
 }
 
+/** What a recorder reads: the camera itself, or the preview canvas wrapped to look like a source. */
+export type RecordSource = Pick<FrameSource, 'width' | 'height' | 'playing' | 'notice' | 'draw' | 'subscribe'>
+
 export type RecorderStop = 'limit' | 'ended' | 'error'
 
 export interface RecorderOptions {
@@ -80,7 +83,7 @@ export class CameraRecorder {
   private firstUs = 0
   private endUs = 0
 
-  private constructor(private source: FrameSource, private opts: RecorderOptions, picked: NonNullable<Awaited<ReturnType<typeof pickEncoder>>>, w: number, h: number, mux: typeof import('mp4-muxer')) {
+  private constructor(private source: RecordSource, private opts: RecorderOptions, picked: NonNullable<Awaited<ReturnType<typeof pickEncoder>>>, w: number, h: number, mux: typeof import('mp4-muxer')) {
     this.target = new mux.ArrayBufferTarget()
     this.canvas!.width = w
     this.canvas!.height = h
@@ -109,7 +112,7 @@ export class CameraRecorder {
   }
 
   /** Null when no codec is available for this picture size. Rejects only on unexpected errors. */
-  static async start(source: FrameSource, opts: RecorderOptions = {}): Promise<CameraRecorder | null> {
+  static async start(source: RecordSource, opts: RecorderOptions = {}): Promise<CameraRecorder | null> {
     if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') return null
     const k = Math.min(1, MAX_SIDE / Math.max(source.width, source.height))
     const w = Math.max(2, Math.round(source.width * k) & ~1)
