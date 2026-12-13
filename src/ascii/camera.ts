@@ -23,7 +23,7 @@ class CameraSource implements FrameSource {
   private hasRvfc: boolean
   private ended = false
 
-  constructor(private video: HTMLVideoElement, private stream: MediaStream) {
+  constructor(readonly video: HTMLVideoElement, private stream: MediaStream) {
     this.width = video.videoWidth
     this.height = video.videoHeight
     this.hasRvfc = 'requestVideoFrameCallback' in video

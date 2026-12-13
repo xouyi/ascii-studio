@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, toRaw, watch } from 'vue'
 import { ElfButton, ElfImageCompare, ElfSlider, ElfToggle, ElfToggleGroup, ElfToggleGroupItem, ElfTooltip, ElfTooltipContent, ElfTooltipTrigger } from '@xouyi/elfui'
-import { Camera, Crop, Maximize, Play, RotateCcw, Snowflake, SquareSplitHorizontal, Video, X } from '@lucide/vue'
+import { Camera, Crop, Maximize, Play, RotateCcw, Scan, Snowflake, SquareSplitHorizontal, Video, X } from '@lucide/vue'
 import {
   CROP_HANDLES,
   cloneEdit,
@@ -22,6 +22,10 @@ import {
 } from '../ascii/edit'
 import SizeSelect from './SizeSelect.vue'
 import TextBox from './TextBox.vue'
+import PortalLayer from './PortalLayer.vue'
+import * as handTracker from '../ascii/handTracker'
+import { createPortal, stepPortal, type Pt, type Quad } from '../ascii/portal'
+import { drawPortal } from '../ascii/portalDraw'
 import { presetOf } from '../ascii/frames'
 import { CameraRecorder, canRecordCamera, snapshot, stamp, type RecorderStop, type RecordSource } from '../ascii/cameraCapture'
 import { savePhoto } from '../composables/useProjects'
@@ -328,6 +332,7 @@ function onShown(shown: PreviewShown) {
   shownCss.h = shown.cssHeight
   if (frame.value.w !== shown.cssWidth || frame.value.h !== shown.cssHeight) frame.value = { w: shown.cssWidth, h: shown.cssHeight }
   frameSource.value = drawing
+  if (portalOn.value) portalFrame()
   emit('shown')
   shownListeners.forEach((cb) => cb())
   const text = `${(drawing ?? props.source).width} x ${(drawing ?? props.source).height} px, ${shown.cols} x ${shown.rows} cells`
@@ -594,6 +599,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   endGesture()
   cancelRecording(true)
+  setPortal(false)
   clearTimeout(flashTimer)
   document.removeEventListener('fullscreenchange', onFullscreenChange)
   window.removeEventListener('keydown', onKey)
@@ -615,7 +621,10 @@ onBeforeUnmount(() => {
 
 watch(() => props.source, bind)
 // Another source took over (a file was loaded, the camera was replaced): drop the recording.
-watch(() => props.source, () => cancelRecording(true))
+watch(() => props.source, () => {
+  cancelRecording(true)
+  setPortal(false)
+})
 watch(() => props.settings, requestRender, { deep: true })
 watch(showOriginal, requestRender)
 // The picture under the overlay changed (crop editing started or ended): draw it, and start the
@@ -643,6 +652,82 @@ let recStarting = false
 let recTick = 0
 let flashTimer = 0
 
+// ---- Portal: the camera picture with a window between the hands that shows the ASCII art. Nothing here
+// runs, and nothing is loaded, until the toggle is switched on.
+const portalOn = ref(false)
+const portalLoading = ref(false)
+const portalLayer = ref<InstanceType<typeof PortalLayer>>()
+const portalColor = ref('#fff')
+const portalShown = computed(() => portalOn.value && !showOriginal.value && !freeEditing.value)
+let portalState = createPortal()
+/** The window in normalized coordinates of the shown (cropped) picture; null while closed. */
+let portalWin: Quad | null = null
+let portalTips: Pt[] = []
+let portalT = 0
+
+/** Runs on every preview frame: looks for hands in the newest camera frame and redraws the layer. */
+function portalFrame() {
+  const video = (props.base as { video?: HTMLVideoElement }).video
+  const now = performance.now()
+  const hands = video ? handTracker.detect(video, now) : null
+  if (hands) {
+    const { width: bw, height: bh } = props.base
+    const q = stepPortal(portalState, hands, (now - portalT) / 1000, bw / bh)
+    portalT = now
+    // Hand points are in the mirrored camera frame; the shown picture is the crop of it.
+    const { x, y, w, h } = cropped.value
+    const shown = (p: Pt): Pt => ({ x: (p.x * bw - x) / w, y: (p.y * bh - y) / h })
+    portalWin = q && (q.map(shown) as Quad)
+    portalTips = hands.flatMap((hand) => [hand[4]!, hand[8]!]).map(shown)
+  }
+  portalLayer.value?.draw(portalWin, portalTips)
+}
+
+async function setPortal(on: boolean) {
+  if (!on) {
+    portalOn.value = false
+    portalState = createPortal()
+    portalWin = null
+    portalTips = []
+    handTracker.close()
+    return
+  }
+  if (portalOn.value || portalLoading.value) return
+  const src = props.source
+  portalLoading.value = true
+  try {
+    await handTracker.load()
+  } catch (e) {
+    console.error(e)
+    toast.error('The hand tracker could not be loaded.')
+    return
+  } finally {
+    portalLoading.value = false
+  }
+  if (props.source !== src) return // closed meanwhile (the watcher already closed the tracker)
+  portalColor.value = getComputedStyle(boxEl.value!).getPropertyValue('--elf-primary').trim() || '#fff'
+  portalT = performance.now()
+  portalOn.value = true
+  requestRender()
+}
+
+/** The picture as seen, for a photo or a recording: the ASCII canvas, with the camera around the window when Portal is on. */
+function drawShown(ctx: CanvasRenderingContext2D, dw: number, dh: number) {
+  // H.264 and the photo have no alpha: a transparent look is drawn on its background colour.
+  ctx.fillStyle = props.settings.bgColor
+  ctx.fillRect(0, 0, dw, dh)
+  if (portalOn.value) drawPortal(ctx, dw, dh, props.source, portalWin, portalColor.value, canvasEl.value!)
+  else ctx.drawImage(canvasEl.value!, 0, 0, dw, dh)
+}
+
+function portalPhoto(name: string): Promise<boolean> {
+  const out = document.createElement('canvas')
+  out.width = canvasEl.value!.width
+  out.height = canvasEl.value!.height
+  drawShown(out.getContext('2d')!, out.width, out.height)
+  return new Promise((resolve) => out.toBlob((b) => (b ? (downloadBlob(b, name), resolve(true)) : resolve(false)), 'image/png'))
+}
+
 function takePhoto() {
   const src = props.source
   if (!src.live || photoBusy.value || busy.value) return
@@ -653,7 +738,8 @@ function takePhoto() {
       const edit = cloneEdit(props.edit)
       // Everything that reads the picture starts in this one tick, so all three see the same frame.
       const when = new Date()
-      const art = downloadPng(src, settings, { name: `camera-ascii-${stamp(when)}.png`, quiet: true })
+      const artName = `camera-ascii-${stamp(when)}.png`
+      const art = portalOn.value && canvasEl.value?.width ? portalPhoto(artName) : downloadPng(src, settings, { name: artName, quiet: true })
       const shot = snapshot(props.base, when)
       const thumb = canvasEl.value && !freeEditing.value ? thumbnailOf(canvasEl.value) : Promise.resolve(null)
       shutter()
@@ -709,12 +795,7 @@ async function startRecording() {
           get notice() {
             return src.notice
           },
-          // H.264 has no alpha: a transparent look is recorded on its background colour.
-          draw: (ctx, dw, dh) => {
-            ctx.fillStyle = props.settings.bgColor
-            ctx.fillRect(0, 0, dw, dh)
-            ctx.drawImage(canvas!, 0, 0, dw, dh)
-          },
+          draw: drawShown,
           subscribe: (cb) => {
             shownListeners.add(cb)
             return () => shownListeners.delete(cb)
@@ -934,6 +1015,7 @@ function fmt(t: number): string {
           <span class="size-2.5 rounded-xs border border-background bg-primary group-focus-visible:ring-2 group-focus-visible:ring-ring" />
         </button>
       </div>
+      <PortalLayer v-if="portalShown" ref="portalLayer" :source="source" :w="frame.w" :h="frame.h" :color="portalColor" />
       <TextBox v-if="textBoxRegion" :region="textBoxRegion" :w="frame.w" :h="frame.h" />
       <div v-if="!fullscreen" class="pointer-events-none absolute inset-0 m-auto rounded-xl border border-border" :style="{ width: `${frame.w}px`, height: `${frame.h}px` }" aria-hidden="true" />
       <div class="pointer-events-none absolute inset-0 bg-foreground/25 transition-opacity duration-150 motion-reduce:hidden" :class="flash ? 'opacity-100' : 'opacity-0'" aria-hidden="true" />
@@ -950,6 +1032,10 @@ function fmt(t: number): string {
         </ElfTooltipTrigger>
         <ElfTooltipContent>{{ playLabel }} (Space)</ElfTooltipContent>
       </ElfTooltip>
+      <ElfButton variant="outline" :class="portalOn ? 'bg-primary/15 text-primary ring-1 ring-primary/50 hover:bg-primary/20 hover:text-primary' : ''" :aria-pressed="portalOn" :loading="portalLoading" @click="setPortal(!portalOn)">
+        <Scan class="size-4" aria-hidden="true" />
+        Portal
+      </ElfButton>
       <ElfButton :disabled="photoBusy || busy !== null" @click="takePhoto">
         <Camera class="size-4" aria-hidden="true" />
         Take photo
