@@ -17,6 +17,8 @@ let loading: Promise<void> | null = null
 let generation = 0
 let lastVideoTime = -1
 let lastRun = -1e9
+/** Set after the graphics-card tracker threw while detecting (seen on some phones): the next load uses the processor. */
+let cpuOnly = false
 
 /** Loads the library and the model. Rejects with a plain Error; resolves at once when already loaded. */
 export function load(): Promise<void> {
@@ -27,7 +29,7 @@ export function load(): Promise<void> {
       const { FilesetResolver, HandLandmarker } = await import('@mediapipe/tasks-vision')
       const fileset = await FilesetResolver.forVisionTasks(WASM)
       const make = (delegate: 'GPU' | 'CPU') => HandLandmarker.createFromOptions(fileset, { baseOptions: { modelAssetPath: MODEL, delegate }, runningMode: 'VIDEO', numHands: 2 })
-      const made = await make('GPU').catch(() => make('CPU'))
+      const made = await (cpuOnly ? make('CPU') : make('GPU').catch(() => make('CPU')))
       if (gen !== generation) made.close()
       else landmarker = made
     } catch (e) {
@@ -52,6 +54,12 @@ export function detect(video: HTMLVideoElement, now: number): Hand[] | null {
     return landmarker.detectForVideo(video, now).landmarks.map((h) => h.map((p) => ({ x: 1 - p.x, y: p.y })))
   } catch (e) {
     console.error(e)
+    if (!cpuOnly) {
+      cpuOnly = true
+      landmarker.close()
+      landmarker = null
+      void load().catch(console.error)
+    }
     return []
   }
 }

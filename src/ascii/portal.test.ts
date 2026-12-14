@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { createPortal, portalQuad, smooth, stepPortal, type Hand } from './portal'
+import { createPortal, euro, portalQuad, smooth, stepPortal, type Hand } from './portal'
 
 /** A hand with its wrist at (x, y), the middle knuckle `size` above it, thumb tip and index tip as given. */
 function hand(x: number, y: number, thumb: [number, number], index: [number, number], size = 0.1): Hand {
@@ -73,5 +73,42 @@ test('lost hands are held for a moment, then the window closes', () => {
   run(s, [at(0.1), at(0.9)], 1)
   expect(run(s, [], 0.2)).not.toBeNull()
   expect(run(s, [], 1.5)).toBeNull()
-  expect(s.corners).toBeNull()
+  expect(s.shown).toBeNull()
+})
+
+test('the filter calms a trembling finger and still follows a fast one', () => {
+  let still = null
+  let moving = null
+  let worst = 0
+  for (let i = 0; i < 90; i++) {
+    still = euro(still, 0.5 + (i % 2 ? 0.004 : -0.004), 1 / 30) // 8 thousandths of jitter
+    if (i > 30) worst = Math.max(worst, Math.abs(still.v - 0.5))
+    moving = euro(moving, i / 90, 1 / 30) // across the picture in three seconds
+  }
+  expect(worst).toBeLessThan(0.002)
+  expect(Math.abs(moving!.v - 89 / 90)).toBeLessThan(0.02)
+})
+
+test('a hand that drops out for a moment keeps its place, and a tiny false hand is ignored', () => {
+  const s = createPortal()
+  const before = run(s, [at(0.1), at(0.9)], 1)!
+  // the left hand is missed for 0.2 s: the window stays a wide quad, it does not collapse onto the right hand
+  const during = run(s, [at(0.9)], 0.2)!
+  expect(during[0].x).toBeCloseTo(before[0].x, 1)
+  expect(during[1].x).toBeCloseTo(before[1].x, 1)
+  // a face found as a "hand" a hundredth of the picture large changes nothing
+  const ghost = hand(0.5, 0.2, [0.5, 0.21], [0.5, 0.19], 0.01)
+  const withGhost = run(s, [at(0.1), at(0.9), ghost], 0.5)!
+  expect(withGhost[0].x).toBeCloseTo(0.1, 1)
+  expect(withGhost[1].x).toBeCloseTo(0.9, 1)
+})
+
+test('going from two hands to one glides to the small window instead of jumping', () => {
+  const s = createPortal()
+  const wide = run(s, [at(0.1), at(0.9)], 1)!
+  run(s, [at(0.9)], 0.3 + 1 / 30) // the left hand is given up
+  const next = stepPortal(s, [at(0.9)], 1 / 30)!
+  expect(next[1].x - next[0].x).toBeGreaterThan((wide[1].x - wide[0].x) / 2) // still most of the way out
+  const later = run(s, [at(0.9)], 1)!
+  expect(Math.abs(later[1].x - later[3].x)).toBeCloseTo(0.1, 1) // the one-hand square
 })

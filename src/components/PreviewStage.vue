@@ -678,7 +678,7 @@ function portalFrame() {
     const { x, y, w, h } = cropped.value
     const shown = (p: Pt): Pt => ({ x: (p.x * bw - x) / w, y: (p.y * bh - y) / h })
     portalWin = q && (q.map(shown) as Quad)
-    portalTips = hands.flatMap((hand) => [hand[4]!, hand[8]!]).map(shown)
+    portalTips = portalState.tips.map(shown)
   }
   portalLayer.value?.draw(portalWin, portalTips)
 }
