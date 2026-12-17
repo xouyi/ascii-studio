@@ -27,8 +27,10 @@ onBeforeUnmount(clearSelection)
 const hud = computed({ get: () => spec.value.hud, set: (v: boolean) => setCode({ hud: v }) })
 const theme = computed({ get: () => spec.value.theme, set: (v: string) => setCode({ theme: v }) })
 const THEMES = CODE_THEMES.map((t) => ({ value: t.id, label: t.label }))
-const build = computed({ get: () => (spec.value.buildMode === 'parts' && !hasParts(spec.value) ? 'flow' : spec.value.buildMode), set: (v: string) => setCode({ buildMode: v as 'flow' | 'parts' | 'off' }) })
-const BUILDS = computed(() => [{ value: 'flow', label: 'Flow' }, { value: 'parts', label: 'Parts', disabled: !hasParts(spec.value) }, { value: 'off', label: 'Off' }])
+const build = computed({ get: () => spec.value.buildMode, set: (v: string) => setCode({ buildMode: v as 'flow' | 'parts' | 'off' }) })
+const BUILDS = [{ value: 'flow', label: 'Flow' }, { value: 'parts', label: 'Parts' }, { value: 'off', label: 'Off' }]
+// Parts is chosen but there are none yet: the picture fills as Flow until the AI has written them
+const noParts = computed(() => spec.value.buildMode === 'parts' && !hasParts(spec.value))
 const height = computed({ get: () => spec.value.height, set: (v: number) => setCode({ height: v }) })
 // Typing time: 0 means the code finishes with the video; a time of its own can be shorter (done early) or longer (left unfinished).
 const withVideo = computed({ get: () => spec.value.typing === 0, set: (v: boolean) => setCode({ typing: v ? 0 : Math.max(1, Math.round(timelineDuration.value * TYPING_END)) }) })
@@ -52,6 +54,7 @@ const onFile = (e: Event) => {
       <SwitchField v-model="hud" label="HUD" />
     </template>
     <SelectField v-model="build" label="Build" :options="BUILDS" />
+    <p v-if="noParts" class="text-xs text-muted-foreground">No parts yet. Generate with AI to get them.</p>
     <SwitchField v-model="withVideo" label="Finish with the video" />
     <SliderField v-if="!withVideo" v-model="typing" label="Typing time" :min="1" :max="MAX_TYPING" :step="1" suffix=" s" :default-value="Math.max(1, Math.round(timelineDuration * TYPING_END))" />
     <p v-if="!withVideo" class="text-xs text-muted-foreground tabular-nums">{{ speed }} characters a second</p>

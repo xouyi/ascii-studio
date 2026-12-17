@@ -6,53 +6,46 @@ import { defaultCode, primaryAction } from '../ascii/codePanel'
 import { CODE_SAMPLES } from '../ascii/codeSamples'
 import type { FrameSource } from '../ascii/source'
 import { audioSpec } from '../composables/useAudioTimeline'
-import { aiConfig, cancelGenerate, elapsed, forgetStatus, generate, generating, lastError, lastResult, setCode, status } from '../composables/useCodePanel'
+import { cancelGenerate, elapsed, forgetStatus, generate, generating, lastError, lastResult, setCode, status } from '../composables/useCodePanel'
 import { codeFrameJpeg } from './codeFrame'
 import CodeAiSettings from './CodeAiSettings.vue'
 
-// Where the code comes from: write it with AI, take the kept AI result back (no request), or a sample. Regenerate needs a second click within 4 s.
+// Where the code comes from: write it with AI, take the kept AI result back (no request), or a sample. Regenerate asks first, so it never runs by accident.
 const props = defineProps<{ source: FrameSource }>()
 const spec = computed(() => audioSpec.code ?? defaultCode())
 const action = computed(() => primaryAction(spec.value))
-const regenLabel = computed(() => (armed.value ? 'Click again to regenerate' : 'Regenerate'))
-const label = computed(() => (action.value === 'generate' ? 'Generate with AI' : action.value === 'use-ai' ? 'Use AI code' : regenLabel.value))
+const label = computed(() => (action.value === 'generate' ? 'Generate with AI' : action.value === 'use-ai' ? 'Use AI code' : 'Regenerate'))
 
-const armed = ref(false)
-let armTimer = 0, armedAt = 0, startedAt = 0
-function disarm() { clearTimeout(armTimer); armed.value = false }
-onBeforeUnmount(() => { disarm(); forgetStatus() })
-watch([action, generating, () => props.source], disarm)
+// Regenerate opens a confirm row; the request goes out only from its own button
+const confirming = ref(false)
+let startedAt = 0
+onBeforeUnmount(forgetStatus)
+watch([action, generating], () => (confirming.value = false))
 watch(generating, (v) => { if (v) startedAt = performance.now() })
-watch(() => props.source, forgetStatus)
 
 const aiOpen = ref(false)
 const settings = ref<InstanceType<typeof CodeAiSettings>>()
 async function request() {
-  disarm()
-  if (await generate(() => Promise.resolve(codeFrameJpeg(props.source, aiConfig.value.parts)))) return
+  confirming.value = false
+  // Build = Parts asks for parts too, on a frame with the percent grid
+  const parts = spec.value.buildMode === 'parts'
+  if (await generate(() => Promise.resolve(codeFrameJpeg(props.source, parts)))) return
   aiOpen.value = true
   await nextTick()
   requestAnimationFrame(() => settings.value?.focusKey())
 }
-// A double-click must neither confirm the arming nor cancel the request it just started
-function arm(e: MouseEvent) {
-  if (e.detail > 1) return
-  if (armed.value) { if (performance.now() - armedAt > 400) void request(); return }
-  armed.value = true
-  armedAt = performance.now()
-  armTimer = window.setTimeout(() => (armed.value = false), 4000)
-}
+// A double-click on Generate must not cancel the request it just started
 function stop(e: MouseEvent) {
   if (e.detail > 1 || performance.now() - startedAt < 500) return
   cancelGenerate()
 }
-function primary(e: MouseEvent) {
+function primary() {
   const ai = spec.value.ai
-  if (action.value === 'regenerate') arm(e)
-  else if (action.value === 'use-ai' && ai) setCode({ file: ai.file, code: ai.code, sections: ai.sections, on: true, ...(ai.sections.some((s) => s.on && s.boxes.length > 0) ? { buildMode: 'parts' as const } : {}) })
+  if (action.value === 'regenerate') confirming.value = true
+  else if (action.value === 'use-ai' && ai) setCode({ file: ai.file, code: ai.code, sections: ai.sections, on: true })
   else void request()
 }
-const sample = (s: (typeof CODE_SAMPLES)[number]) => setCode({ file: s.file, code: s.code, sections: [], on: true, ...(spec.value.buildMode === 'parts' ? { buildMode: 'flow' as const } : {}) })
+const sample = (s: (typeof CODE_SAMPLES)[number]) => setCode({ file: s.file, code: s.code, sections: [], on: true })
 
 // The status line keeps its height once a request has been made
 const touched = ref(status.value !== 'idle')
@@ -71,7 +64,7 @@ const text = computed(() => {
     <ElfButton v-if="generating" variant="outline" class="min-w-0 flex-1 max-lg:h-10" @click="stop"><ElfSpinner size="sm" label="Writing code" />Cancel</ElfButton>
     <template v-else>
       <ElfButton :variant="action === 'regenerate' ? 'outline' : 'default'" class="min-w-0 flex-1 max-lg:h-10" @click="primary">{{ label }}</ElfButton>
-      <ElfButton v-if="action === 'use-ai'" variant="outline" class="min-w-0 max-lg:h-10" @click="arm">{{ regenLabel }}</ElfButton>
+      <ElfButton v-if="action === 'use-ai'" variant="outline" class="min-w-0 max-lg:h-10" @click="confirming = true">Regenerate</ElfButton>
     </template>
     <ElfDropdownMenu>
       <ElfDropdownMenuTrigger as-child>
@@ -84,6 +77,11 @@ const text = computed(() => {
         <ElfDropdownMenuItem v-for="s in CODE_SAMPLES" :key="s.file" @select="sample(s)">{{ s.label }}</ElfDropdownMenuItem>
       </ElfDropdownMenuContent>
     </ElfDropdownMenu>
+  </div>
+  <div v-if="confirming && !generating" class="flex flex-wrap items-center gap-2 rounded-md border border-border p-2" role="group" aria-label="Regenerate the code">
+    <span class="min-w-0 flex-1 text-xs text-muted-foreground">Replace this code with a new one?</span>
+    <ElfButton size="sm" class="max-lg:h-10" @click="request">Regenerate</ElfButton>
+    <ElfButton size="sm" variant="outline" class="max-lg:h-10" @click="confirming = false">Keep</ElfButton>
   </div>
   <p v-if="touched" class="min-h-4 text-xs tabular-nums" :class="status === 'error' ? 'text-destructive' : 'text-muted-foreground'" aria-live="polite">{{ text }}</p>
   <ElfCollapsible v-model:open="aiOpen">

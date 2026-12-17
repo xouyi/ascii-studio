@@ -1,7 +1,7 @@
 import { MAX_BOXES, MAX_CODE_LINES, cleanName, REVEALS, type Box, type CodeSection } from './codePanel'
 
 export type AiProvider = 'anthropic' | 'openai'
-export interface AiConfig { provider: AiProvider; keys: Record<AiProvider, string>; models: Record<AiProvider, string>; parts: boolean }
+export interface AiConfig { provider: AiProvider; keys: Record<AiProvider, string>; models: Record<AiProvider, string> }
 
 /** What one request carries: only the selected provider's own key and model. */
 export interface AiRequest { provider: AiProvider; key: string; model: string }
@@ -27,7 +27,7 @@ export const MODEL_OPTIONS: Record<AiProvider, { value: string; label: string }[
 export const AI_STORAGE_KEY = 'ascii-studio:ai'
 const MAX_FIELD = 300
 
-export function defaultAiConfig(): AiConfig { return { provider: 'anthropic', keys: { anthropic: '', openai: '' }, models: { ...DEFAULT_MODELS }, parts: false } }
+export function defaultAiConfig(): AiConfig { return { provider: 'anthropic', keys: { anthropic: '', openai: '' }, models: { ...DEFAULT_MODELS } } }
 
 /** The saved record (raw localStorage text) checked field by field; anything else falls back to the defaults. Also reads the old one-key shape. */
 export function loadAiConfig(raw: string | null): AiConfig {
@@ -38,7 +38,6 @@ export function loadAiConfig(raw: string | null): AiConfig {
     if (!provider) return d
     const ok = (v: unknown): v is string => typeof v === 'string' && v.length <= MAX_FIELD
     d.provider = provider
-    d.parts = o.parts === true
     const old = o.keys === undefined && o.models === undefined // { provider, key, model }
     for (const p of ['anthropic', 'openai'] as const) {
       const k = old ? (p === provider ? o.key : '') : o.keys?.[p]

@@ -19,10 +19,9 @@ function rename(e: Event, i: number) {
 }
 const mode = computed(() => audioSpec.code?.buildMode ?? 'flow')
 const usable = computed(() => sections.value.some((s) => s.on && s.boxes.length > 0))
-function pick(e: Event, i: number) {
-  if (e instanceof MouseEvent && (e.target as HTMLElement).closest('input, button, [role=checkbox], [role=combobox]')) return
-  if (selectedPart.value === i) clearSelection()
-  else { selectedPart.value = i; selectedBox.value = 0 }
+// Any click or focus inside a row selects its part (the name field fills the row, so the row itself is hardly clickable); Done or Esc deselects
+function pick(i: number) {
+  if (selectedPart.value !== i) { selectedPart.value = i; selectedBox.value = 0 }
 }
 const boxes = computed(() => (selectedPart.value === null ? null : sections.value[selectedPart.value]?.boxes ?? null))
 const editBoxes = (next: (b: CodeSection['boxes']) => CodeSection['boxes']) => {
@@ -64,8 +63,8 @@ const clear = () => setCode({ sections: [], ...(audioSpec.code?.buildMode === 'p
         role="option"
         tabindex="0"
         :aria-selected="selectedPart === i"
-        @click="pick($event, i)"
-        @keydown.self.enter.space.prevent="pick($event, i)"
+        @click="pick(i)"
+        @focusin="pick(i)"
       >
         <ElfCheckbox :model-value="s.on" :aria-label="`Show ${s.name}`" @update:model-value="patch(i, { on: $event === true })" />
         <ElfInput class="h-7 min-w-0 flex-1 px-1.5 text-xs max-lg:h-9" :model-value="s.name" maxlength="24" spellcheck="false" :aria-label="`Name of part ${i + 1}`" @change="rename($event, i)" />
@@ -81,6 +80,7 @@ const clear = () => setCode({ sections: [], ...(audioSpec.code?.buildMode === 'p
     <div v-if="boxes" class="flex gap-2">
       <ElfButton variant="outline" size="sm" class="h-7 px-2 text-xs max-lg:h-10" :disabled="boxes.length >= MAX_BOXES" @click="add">Add box</ElfButton>
       <ElfButton variant="outline" size="sm" class="h-7 px-2 text-xs max-lg:h-10" :disabled="boxes.length <= 1" @click="remove">Remove box</ElfButton>
+      <ElfButton variant="outline" size="sm" class="ml-auto h-7 px-2 text-xs max-lg:h-10" @click="clearSelection">Done</ElfButton>
     </div>
   </div>
 </template>

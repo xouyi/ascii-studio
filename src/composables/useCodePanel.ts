@@ -43,7 +43,9 @@ export const setCode = (patch: Partial<CodeSpec>): void => updateCode(patch)
 /** Returns false (after pointing at the key) when there is no key; otherwise the request ran or was cancelled. */
 export async function generate(frame: () => Promise<string>): Promise<boolean> {
   if (generating.value) return true
-  const { provider, parts } = aiConfig.value
+  const { provider } = aiConfig.value
+  // Build decides what is asked for: with Parts the model also maps the code to places in the picture
+  const parts = audioSpec.code?.buildMode === 'parts'
   const key = aiConfig.value.keys[provider].trim()
   if (!key) { toast.error('Add an API key first.'); return false }
   const model = aiConfig.value.models[provider]
@@ -58,7 +60,7 @@ export async function generate(frame: () => Promise<string>): Promise<boolean> {
     if (epoch !== resetCount()) { status.value = 'idle'; toast.info('The reply arrived after another file was opened and was not used.'); return true } // another project was opened meanwhile
     const ai = { file: out.file, code: out.code, sections: out.sections, model, at: Date.now() }
     const got = out.sections.some((s) => s.on && s.boxes.length > 0)
-    setCode({ file: out.file, code: out.code, sections: out.sections, on: true, ai, ...(got ? (parts ? { buildMode: 'parts' as const } : {}) : audioSpec.code?.buildMode === 'parts' ? { buildMode: 'flow' as const } : {}) })
+    setCode({ file: out.file, code: out.code, sections: out.sections, on: true, ai })
     lastResult.value = { lines: out.code.split('\n').length, parts: out.sections.length, model, noParts: parts && !got }
     status.value = 'done'
     toast.success('Code written.')

@@ -3,11 +3,10 @@ import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { ElfInput, ElfLabel } from '@xouyi/elfui'
 import { MODEL_OPTIONS, type AiProvider } from '../ascii/codeGen'
 import type { FrameSource } from '../ascii/source'
-import { transport } from '../composables/useAudioTimeline'
+import { audioSpec, transport } from '../composables/useAudioTimeline'
 import { aiConfig } from '../composables/useCodePanel'
 import { codeFrame } from './codeFrame'
 import SelectField from './SelectField.vue'
-import SwitchField from './SwitchField.vue'
 
 const props = defineProps<{ source: FrameSource; open: boolean }>()
 
@@ -29,9 +28,10 @@ const modelChoice = computed({
   },
 })
 const apiKey = computed({ get: () => aiConfig.value.keys[aiConfig.value.provider], set: (v: string) => { aiConfig.value.keys[aiConfig.value.provider] = v } })
-const parts = computed({ get: () => aiConfig.value.parts, set: (v: boolean) => { aiConfig.value.parts = v } })
+// The grid is drawn on the frame when Build is Parts (that is when parts are asked for)
+const parts = computed(() => audioSpec.code?.buildMode === 'parts')
 
-// A small copy of exactly the frame that will be sent; redrawn when the group opens, the Parts switch or the source changes, not while playing.
+// A small copy of exactly the frame that will be sent; redrawn when the group opens, Build or the source changes, not while playing.
 const preview = ref<HTMLCanvasElement>()
 function draw() {
   const c = preview.value
@@ -61,7 +61,6 @@ defineExpose({ focusKey: () => root.value?.querySelector<HTMLInputElement>('inpu
       <ElfLabel>API key</ElfLabel>
       <ElfInput v-model="apiKey" type="password" class="max-lg:h-10" maxlength="300" autocomplete="off" spellcheck="false" aria-label="API key" />
     </label>
-    <SwitchField v-model="parts" label="Ask for parts of the picture" />
     <canvas ref="preview" class="w-40 rounded-md border border-border" role="img" aria-label="The frame that will be sent" />
     <p class="text-xs text-muted-foreground">Your key stays in this browser. Generating sends one small frame of your picture to the provider you chose.</p>
   </div>
