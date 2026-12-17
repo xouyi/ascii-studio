@@ -41,3 +41,20 @@ test('errorText names the cause', () => {
   expect(errorText(400)).toBe('The provider rejected the request. Check the model name.')
   expect(errorText(404)).toBe('The provider rejected the request. Check the model name.')
 })
+
+import { loadAiConfig, withProvider, defaultAiConfig, DEFAULT_MODELS as MODELS } from './codeGen'
+
+test('loadAiConfig: junk, wrong types and unknown providers fall back', () => {
+  for (const raw of [null, '', 'nope', '[]', '{}', '{"provider":"gemini","key":"k","model":"m"}']) expect(loadAiConfig(raw)).toEqual(defaultAiConfig())
+  expect(loadAiConfig('{"provider":"openai","key":5,"model":{}}')).toEqual({ provider: 'openai', key: '', model: MODELS.openai })
+  expect(loadAiConfig(JSON.stringify({ provider: 'openai', key: 'k'.repeat(301), model: 'm' }))).toEqual({ provider: 'openai', key: '', model: 'm' })
+})
+
+test('loadAiConfig: a valid record round-trips', () => {
+  const c = { provider: 'openai' as const, key: 'sk-test', model: 'my-model' }
+  expect(loadAiConfig(JSON.stringify(c))).toEqual(c)
+})
+
+test('withProvider sets that provider\'s default model and keeps the key', () => {
+  expect(withProvider({ provider: 'anthropic', key: 'k', model: 'x' }, 'openai')).toEqual({ provider: 'openai', key: 'k', model: MODELS.openai })
+})

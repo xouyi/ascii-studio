@@ -4,6 +4,25 @@ export interface AiConfig { provider: AiProvider; key: string; model: string }
 // Names confirmed 2026-12-17: Anthropic via the claude-api skill, OpenAI via developers.openai.com/api/docs/models
 export const DEFAULT_MODELS: Record<AiProvider, string> = { anthropic: 'claude-opus-5-5', openai: 'gpt-6.3-astra' }
 
+export const AI_STORAGE_KEY = 'ascii-studio:ai'
+const MAX_FIELD = 300
+
+export function defaultAiConfig(): AiConfig { return { provider: 'anthropic', key: '', model: DEFAULT_MODELS.anthropic } }
+
+/** The saved record (raw localStorage text) checked field by field; anything else falls back to the defaults. */
+export function loadAiConfig(raw: string | null): AiConfig {
+  const d = defaultAiConfig()
+  try {
+    const o = JSON.parse(raw ?? '')
+    const provider = o?.provider === 'anthropic' || o?.provider === 'openai' ? o.provider as AiProvider : null
+    if (!provider) return d
+    const ok = (v: unknown): v is string => typeof v === 'string' && v.length <= MAX_FIELD
+    return { provider, key: ok(o.key) ? o.key : '', model: ok(o.model) && o.model ? o.model : DEFAULT_MODELS[provider] }
+  } catch { return d }
+}
+
+export const withProvider = (cfg: AiConfig, provider: AiProvider): AiConfig => ({ ...cfg, provider, model: DEFAULT_MODELS[provider] })
+
 export const CODE_PROMPT = 'You see one frame of a picture that will be shown as ASCII art. Write TypeScript that looks like the creative-coding program which draws THIS picture as ASCII: name the file, the functions, the constants and the comments after what is actually in the picture (its subject, shapes, colours, light, motion). 60 to 100 lines, at most 70 characters a line, two-space indent, small functions, some numeric constants, a few short comments. It never has to run; it has to read like real code. Reply with only this JSON and nothing else: {"file": "<short_snake_case>.ts", "code": "<the code>"}'
 
 const DECLINED = 'The provider declined this picture.'

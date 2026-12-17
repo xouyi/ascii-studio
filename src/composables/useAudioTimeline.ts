@@ -1,6 +1,6 @@
 import { computed, reactive, ref, shallowRef, toRaw, watch, type ComputedRef, type Ref, type ShallowRef } from 'vue'
 import type { Settings } from '../ascii/settings'
-import { codeAt, type CodeSpec } from '../ascii/codePanel'
+import { codeAt, defaultCode, sanitizeCode, type CodeSpec } from '../ascii/codePanel'
 import {
   ANALYSIS_RATE, AudioDecodeError, MAX_CLIPS, MAX_CLIP_SECONDS, MAX_GAIN, MAX_NAME_LENGTH, MAX_RULES, REACTIVE_PRESETS,
   MIN_CLIP_DURATION, analyseAsync, audioEnd, captureAnchors, checkAudioFile, clampClip, decodeAudioFile, defaultAudioSpec, duplicateClip as duplicateClipSpec, hasAudibleSource, mixdown,
@@ -315,7 +315,7 @@ const fxWanted = fxRegionsReact
  * exists, any enabled text region exists, the code panel is on with code, or any enabled Audio FX region has rules.
  */
 export function timeVarying(): boolean {
-  return fxWanted() || audioSpec.lookRegions.some((r) => r.enabled) || audioSpec.textRegions.some((r) => r.enabled) || !!codeAt(audioSpec.code, 0, 1)?.lines.length
+  return fxWanted() || audioSpec.lookRegions.some((r) => r.enabled) || audioSpec.textRegions.some((r) => r.enabled) || !!audioSpec.code?.on
 }
 
 const reducedMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null
@@ -726,6 +726,11 @@ export function updateText(id: string, patch: Partial<TextFields>): void {
   if (!r) return
   touched()
   Object.assign(r, sanitizeTextFields({ ...r, ...patch }))
+}
+
+/** Changes the code panel (validated like a saved one). The history settles 450 ms after the last change, so a typing burst is one undo step. */
+export function updateCode(patch: Partial<CodeSpec>): void {
+  audioSpec.code = sanitizeCode({ ...(audioSpec.code ?? defaultCode()), ...patch })
 }
 
 /** The starting Audio FX of a region made with a button: the 'club' preset. */

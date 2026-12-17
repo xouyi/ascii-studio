@@ -1,0 +1,94 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { ElfButton, ElfCollapsible, ElfCollapsibleContent, ElfCollapsibleTrigger, ElfDropdownMenu, ElfDropdownMenuContent, ElfDropdownMenuItem, ElfDropdownMenuTrigger, ElfInput, ElfLabel, ElfTextarea } from '@xouyi/elfui'
+import { ChevronDown, ChevronRight } from '@lucide/vue'
+import { defaultCode, MAX_CODE_COLS, MAX_CODE_LINES } from '../ascii/codePanel'
+import { withProvider, type AiProvider } from '../ascii/codeGen'
+import { CODE_SAMPLES } from '../ascii/codeSamples'
+import type { FrameSource } from '../ascii/source'
+import { audioSpec } from '../composables/useAudioTimeline'
+import { aiConfig, cancelGenerate, generate, generating, setCode } from '../composables/useCodePanel'
+import SelectField from './SelectField.vue'
+import SliderField from './SliderField.vue'
+import SwitchField from './SwitchField.vue'
+
+const props = defineProps<{ source: FrameSource }>()
+
+const spec = computed(() => audioSpec.code ?? defaultCode())
+const on = computed({ get: () => spec.value.on, set: (v: boolean) => setCode({ on: v }) })
+const hud = computed({ get: () => spec.value.hud, set: (v: boolean) => setCode({ hud: v }) })
+const height = computed({ get: () => spec.value.height, set: (v: number) => setCode({ height: v }) })
+const code = computed({ get: () => spec.value.code, set: (v: string) => setCode({ code: v }) })
+const onFile = (e: Event) => {
+  const input = e.target as HTMLInputElement
+  setCode({ file: input.value })
+  input.value = spec.value.file
+}
+
+const PROVIDERS = [{ value: 'anthropic', label: 'Claude' }, { value: 'openai', label: 'OpenAI' }]
+const provider = computed({ get: () => aiConfig.value.provider, set: (v: string) => (aiConfig.value = withProvider(aiConfig.value, v as AiProvider)) })
+const aiOpen = ref(false)
+
+/** The ORIGINAL picture at the playhead (not the ASCII art), at most 512 px on its long side, as JPEG base64 without the data: prefix. */
+async function frame(): Promise<string> {
+  const s = props.source
+  const k = Math.min(1, 512 / Math.max(s.width, s.height))
+  const c = document.createElement('canvas')
+  c.width = Math.max(1, Math.round(s.width * k))
+  c.height = Math.max(1, Math.round(s.height * k))
+  const ctx = c.getContext('2d')!
+  ctx.fillStyle = '#fff'
+  ctx.fillRect(0, 0, c.width, c.height)
+  s.draw(ctx, c.width, c.height)
+  return c.toDataURL('image/jpeg', 0.7).split(',')[1] ?? ''
+}
+</script>
+
+<template>
+  <section class="grid min-w-0 grid-cols-1 gap-3 border-t border-border pt-4" aria-labelledby="export-code">
+    <h3 id="export-code" class="text-xs font-medium text-muted-foreground">Code panel</h3>
+    <SwitchField v-model="on" label="Code panel" />
+    <label class="grid gap-2">
+      <ElfLabel>File name</ElfLabel>
+      <ElfInput class="max-lg:h-10" :model-value="spec.file" maxlength="40" spellcheck="false" aria-label="File name" @change="onFile" />
+    </label>
+    <SliderField v-if="on" v-model="height" label="Panel height" :min="20" :max="50" suffix=" %" :default-value="35" />
+    <SwitchField v-model="hud" label="HUD" />
+    <ElfTextarea v-model="code" :rows="8" class="font-mono text-xs" spellcheck="false" :aria-label="`Code (up to ${MAX_CODE_LINES} lines of ${MAX_CODE_COLS} characters)`" />
+    <div class="grid min-w-0 grid-cols-2 gap-2">
+      <ElfButton v-if="generating" variant="outline" class="min-w-0 max-lg:h-10" loading @click="cancelGenerate">Cancel</ElfButton>
+      <ElfButton v-else variant="outline" class="min-w-0 max-lg:h-10" @click="generate(frame)">Generate with AI</ElfButton>
+      <ElfDropdownMenu>
+        <ElfDropdownMenuTrigger as-child>
+          <ElfButton variant="outline" class="min-w-0 max-lg:h-10">
+            Use a sample
+            <ChevronDown class="size-3.5" aria-hidden="true" />
+          </ElfButton>
+        </ElfDropdownMenuTrigger>
+        <ElfDropdownMenuContent align="end">
+          <ElfDropdownMenuItem v-for="s in CODE_SAMPLES" :key="s.file" @select="setCode({ file: s.file, code: s.code, on: true })">{{ s.label }}</ElfDropdownMenuItem>
+        </ElfDropdownMenuContent>
+      </ElfDropdownMenu>
+    </div>
+    <ElfCollapsible v-model:open="aiOpen">
+      <ElfCollapsibleTrigger class="flex min-h-9 max-lg:min-h-10 w-full cursor-pointer items-center gap-1.5 rounded-md text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <ChevronRight class="size-4 shrink-0 text-muted-foreground transition-transform" :class="aiOpen ? 'rotate-90' : ''" aria-hidden="true" />
+        AI settings
+      </ElfCollapsibleTrigger>
+      <ElfCollapsibleContent>
+        <div class="grid gap-3 pt-2">
+          <SelectField v-model="provider" label="Provider" :options="PROVIDERS" />
+          <label class="grid gap-2">
+            <ElfLabel>Model</ElfLabel>
+            <ElfInput v-model="aiConfig.model" class="max-lg:h-10" maxlength="300" spellcheck="false" autocomplete="off" aria-label="Model" />
+          </label>
+          <label class="grid gap-2">
+            <ElfLabel>API key</ElfLabel>
+            <ElfInput v-model="aiConfig.key" type="password" class="max-lg:h-10" maxlength="300" autocomplete="off" spellcheck="false" aria-label="API key" />
+          </label>
+          <p class="text-xs text-muted-foreground">Your key stays in this browser. Generating sends one small frame of your picture to the provider you chose.</p>
+        </div>
+      </ElfCollapsibleContent>
+    </ElfCollapsible>
+  </section>
+</template>
