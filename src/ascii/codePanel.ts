@@ -19,7 +19,7 @@ export function sanitizeCode(raw: unknown): CodeSpec | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as Record<string, unknown>
   const file = (typeof r.file === 'string' ? r.file : '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40)
-  const code = (typeof r.code === 'string' ? r.code : '').replace(/\r/g, '').replace(/\t/g, '  ').split('\n').slice(0, MAX_CODE_LINES).map((l) => l.slice(0, MAX_CODE_COLS)).join('\n')
+  const code = (typeof r.code === 'string' ? r.code : '').replace(/\r/g, '').replace(/\t/g, '  ').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').split('\n').slice(0, MAX_CODE_LINES).map((l) => l.slice(0, MAX_CODE_COLS)).join('\n')
   const h = typeof r.height === 'number' && Number.isFinite(r.height) ? r.height : 35
   return { on: !!r.on, file: file || 'sketch.ts', code, height: Math.min(50, Math.max(20, h)), hud: r.hud !== false }
 }

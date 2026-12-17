@@ -135,6 +135,7 @@ watch([previewVolume, previewMuted], () => {
 const decoding = ref(0)
 /** Bumped by resetAudio: a decode that started before a project switch must not add its clip to the new project. */
 let resetEpoch = 0
+export const resetCount = (): number => resetEpoch
 watch(decoding, (n) => {
   busy.value = n > 0
 })
@@ -269,7 +270,7 @@ function resolveSettings(
 ): Settings {
   const s = resolveLookFx(base, lookRegions, fxRegions, shaped, t, timelineEnd)
   const texts = textRegions.length ? overlaysAt(textRegions, t, timelineEnd) : []
-  const code = codeAt(codeSpec, t, timelineEnd ?? 0)
+  const code = timelineEnd ? codeAt(codeSpec, t, timelineEnd) : null
   return texts.length || code ? { ...s, ...(texts.length ? { texts } : {}), ...(code ? { code } : {}) } : s
 }
 

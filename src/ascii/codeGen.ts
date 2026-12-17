@@ -1,5 +1,8 @@
 export type AiProvider = 'anthropic' | 'openai'
-export interface AiConfig { provider: AiProvider; key: string; model: string }
+export interface AiConfig { provider: AiProvider; keys: Record<AiProvider, string>; models: Record<AiProvider, string> }
+
+/** What one request carries: only the selected provider's own key and model. */
+export interface AiRequest { provider: AiProvider; key: string; model: string }
 
 // Names confirmed 2026-12-17: Anthropic via the claude-api skill, OpenAI via developers.openai.com/api/docs/models
 export const DEFAULT_MODELS: Record<AiProvider, string> = { anthropic: 'claude-opus-5-5', openai: 'gpt-6.3-astra' }
@@ -7,9 +10,9 @@ export const DEFAULT_MODELS: Record<AiProvider, string> = { anthropic: 'claude-o
 export const AI_STORAGE_KEY = 'ascii-studio:ai'
 const MAX_FIELD = 300
 
-export function defaultAiConfig(): AiConfig { return { provider: 'anthropic', key: '', model: DEFAULT_MODELS.anthropic } }
+export function defaultAiConfig(): AiConfig { return { provider: 'anthropic', keys: { anthropic: '', openai: '' }, models: { ...DEFAULT_MODELS } } }
 
-/** The saved record (raw localStorage text) checked field by field; anything else falls back to the defaults. */
+/** The saved record (raw localStorage text) checked field by field; anything else falls back to the defaults. Also reads the old one-key shape. */
 export function loadAiConfig(raw: string | null): AiConfig {
   const d = defaultAiConfig()
   try {
@@ -17,17 +20,23 @@ export function loadAiConfig(raw: string | null): AiConfig {
     const provider = o?.provider === 'anthropic' || o?.provider === 'openai' ? o.provider as AiProvider : null
     if (!provider) return d
     const ok = (v: unknown): v is string => typeof v === 'string' && v.length <= MAX_FIELD
-    return { provider, key: ok(o.key) ? o.key : '', model: ok(o.model) && o.model ? o.model : DEFAULT_MODELS[provider] }
-  } catch { return d }
+    d.provider = provider
+    const old = o.keys === undefined && o.models === undefined // { provider, key, model }
+    for (const p of ['anthropic', 'openai'] as const) {
+      const k = old ? (p === provider ? o.key : '') : o.keys?.[p]
+      const m = old ? (p === provider ? o.model : '') : o.models?.[p]
+      d.keys[p] = ok(k) ? k : ''
+      d.models[p] = ok(m) && m ? m : DEFAULT_MODELS[p]
+    }
+    return d
+  } catch { return defaultAiConfig() }
 }
-
-export const withProvider = (cfg: AiConfig, provider: AiProvider): AiConfig => ({ ...cfg, provider, model: DEFAULT_MODELS[provider] })
 
 export const CODE_PROMPT = 'You see one frame of a picture that will be shown as ASCII art. Write TypeScript that looks like the creative-coding program which draws THIS picture as ASCII: name the file, the functions, the constants and the comments after what is actually in the picture (its subject, shapes, colours, light, motion). 60 to 100 lines, at most 70 characters a line, two-space indent, small functions, some numeric constants, a few short comments. It never has to run; it has to read like real code. Reply with only this JSON and nothing else: {"file": "<short_snake_case>.ts", "code": "<the code>"}'
 
 const DECLINED = 'The provider declined this picture.'
 
-export function buildRequest(cfg: AiConfig, jpegBase64: string): { url: string; init: RequestInit } {
+export function buildRequest(cfg: AiRequest, jpegBase64: string): { url: string; init: RequestInit } {
   const common = { method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer' } as const
   if (cfg.provider === 'anthropic') {
     const body = { model: cfg.model, max_tokens: 16000, messages: [{ role: 'user', content: [
@@ -54,6 +63,14 @@ export function readReply(provider: AiProvider, json: unknown): string {
   return typeof c === 'string' ? c : ''
 }
 
+/** True when the provider declined to describe the picture (Anthropic stop_reason, OpenAI message.refusal). */
+export function wasRefused(provider: AiProvider, json: unknown): boolean {
+  const j = json as any
+  if (provider === 'anthropic') return j?.stop_reason === 'refusal'
+  const r = j?.choices?.[0]?.message?.refusal
+  return typeof r === 'string' && r.length > 0
+}
+
 export function parseCode(text: string): { file: string; code: string } | null {
   const a = text.indexOf('{'), b = text.lastIndexOf('}')
   if (a < 0 || b <= a) return null
@@ -71,7 +88,7 @@ export function errorText(status: number): string {
   return 'The provider had an error. Try again.'
 }
 
-export async function generateCode(cfg: AiConfig, jpegBase64: string, signal?: AbortSignal): Promise<{ file: string; code: string }> {
+export async function generateCode(cfg: AiRequest, jpegBase64: string, signal?: AbortSignal): Promise<{ file: string; code: string }> {
   const { url, init } = buildRequest(cfg, jpegBase64)
   let res: Response
   try { res = await fetch(url, { ...init, signal }) } catch (e) {
@@ -84,7 +101,7 @@ export async function generateCode(cfg: AiConfig, jpegBase64: string, signal?: A
     if ((e as Error)?.name === 'AbortError') throw e
     throw new Error('The reply could not be read. Try again.')
   }
-  if ((json as any)?.stop_reason === 'refusal') throw new Error(DECLINED)
+  if (wasRefused(cfg.provider, json)) throw new Error(DECLINED)
   const out = parseCode(readReply(cfg.provider, json))
   if (!out) throw new Error('The reply could not be read. Try again.')
   return out

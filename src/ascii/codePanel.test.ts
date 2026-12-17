@@ -27,6 +27,9 @@ test('visibleLines keeps the typed line last and cuts it at the cursor', () => {
   const w = visibleLines(['one', 'two', 'three'], 13, 2) // everything
   expect(w).toEqual({ first: 1, lines: ['two', 'three'], cursor: 1 })
 })
+test('sanitizeCode strips control characters from code but keeps newlines', () => {
+  expect(sanitizeCode({ code: 'a\u0000b\u001b[0m\nc\u007f' })!.code).toBe('ab[0m\nc')
+})
 test('sanitizeCode clamps what a project file may carry', () => {
   const s = sanitizeCode({ on: 1, file: 'a'.repeat(200), code: 'x\n'.repeat(500), height: 900, hud: 'no' })!
   expect(s.on).toBe(true)

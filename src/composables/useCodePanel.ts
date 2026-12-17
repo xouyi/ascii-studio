@@ -2,7 +2,7 @@ import { ref, watch } from 'vue'
 import { toast } from '@xouyi/elfui'
 import { generateCode, loadAiConfig, AI_STORAGE_KEY, type AiConfig } from '../ascii/codeGen'
 import type { CodeSpec } from '../ascii/codePanel'
-import { updateCode } from './useAudioTimeline'
+import { resetCount, updateCode } from './useAudioTimeline'
 
 // The key lives only here and in localStorage: never in audioSpec, a project, a share link, a preset, a log or a toast.
 function read(): string | null {
@@ -20,11 +20,15 @@ export const setCode = (patch: Partial<CodeSpec>): void => updateCode(patch)
 
 export async function generate(frame: () => Promise<string>): Promise<void> {
   if (generating.value) return
-  if (!aiConfig.value.key.trim()) { toast.error('Add an API key first.'); return }
+  const { provider } = aiConfig.value
+  const key = aiConfig.value.keys[provider].trim()
+  if (!key) { toast.error('Add an API key first.'); return }
   generating.value = true
+  const epoch = resetCount()
   const mine = (abort = new AbortController())
   try {
-    const out = await generateCode({ ...aiConfig.value, key: aiConfig.value.key.trim() }, await frame(), mine.signal)
+    const out = await generateCode({ provider, key, model: aiConfig.value.models[provider] }, await frame(), mine.signal)
+    if (epoch !== resetCount()) return // another project was opened meanwhile
     setCode({ file: out.file, code: out.code, on: true })
     toast.success('Code written.')
   } catch (e) {

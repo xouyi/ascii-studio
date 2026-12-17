@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ElfButton, ElfCollapsible, ElfCollapsibleContent, ElfCollapsibleTrigger, ElfDropdownMenu, ElfDropdownMenuContent, ElfDropdownMenuItem, ElfDropdownMenuTrigger, ElfInput, ElfLabel, ElfTextarea } from '@xouyi/elfui'
+import { ElfButton, ElfCollapsible, ElfCollapsibleContent, ElfCollapsibleTrigger, ElfDropdownMenu, ElfDropdownMenuContent, ElfDropdownMenuItem, ElfDropdownMenuTrigger, ElfInput, ElfLabel, ElfSpinner, ElfTextarea } from '@xouyi/elfui'
 import { ChevronDown, ChevronRight } from '@lucide/vue'
 import { defaultCode, MAX_CODE_COLS, MAX_CODE_LINES } from '../ascii/codePanel'
-import { withProvider, type AiProvider } from '../ascii/codeGen'
+import type { AiProvider } from '../ascii/codeGen'
 import { CODE_SAMPLES } from '../ascii/codeSamples'
 import type { FrameSource } from '../ascii/source'
 import { audioSpec } from '../composables/useAudioTimeline'
@@ -26,7 +26,10 @@ const onFile = (e: Event) => {
 }
 
 const PROVIDERS = [{ value: 'anthropic', label: 'Claude' }, { value: 'openai', label: 'OpenAI' }]
-const provider = computed({ get: () => aiConfig.value.provider, set: (v: string) => (aiConfig.value = withProvider(aiConfig.value, v as AiProvider)) })
+const provider = computed({ get: () => aiConfig.value.provider, set: (v: string) => { aiConfig.value.provider = v as AiProvider } })
+// Key and model are stored per provider, so one provider's key is never shown or sent for the other
+const model = computed({ get: () => aiConfig.value.models[aiConfig.value.provider], set: (v: string) => { aiConfig.value.models[aiConfig.value.provider] = v } })
+const apiKey = computed({ get: () => aiConfig.value.keys[aiConfig.value.provider], set: (v: string) => { aiConfig.value.keys[aiConfig.value.provider] = v } })
 const aiOpen = ref(false)
 
 /** The ORIGINAL picture at the playhead (not the ASCII art), at most 512 px on its long side, as JPEG base64 without the data: prefix. */
@@ -56,7 +59,7 @@ async function frame(): Promise<string> {
     <SwitchField v-model="hud" label="HUD" />
     <ElfTextarea v-model="code" :rows="8" class="font-mono text-xs" spellcheck="false" :aria-label="`Code (up to ${MAX_CODE_LINES} lines of ${MAX_CODE_COLS} characters)`" />
     <div class="grid min-w-0 grid-cols-2 gap-2">
-      <ElfButton v-if="generating" variant="outline" class="min-w-0 max-lg:h-10" loading @click="cancelGenerate">Cancel</ElfButton>
+      <ElfButton v-if="generating" variant="outline" class="min-w-0 max-lg:h-10" @click="cancelGenerate"><ElfSpinner size="sm" label="Writing code" />Cancel</ElfButton>
       <ElfButton v-else variant="outline" class="min-w-0 max-lg:h-10" @click="generate(frame)">Generate with AI</ElfButton>
       <ElfDropdownMenu>
         <ElfDropdownMenuTrigger as-child>
@@ -80,11 +83,11 @@ async function frame(): Promise<string> {
           <SelectField v-model="provider" label="Provider" :options="PROVIDERS" />
           <label class="grid gap-2">
             <ElfLabel>Model</ElfLabel>
-            <ElfInput v-model="aiConfig.model" class="max-lg:h-10" maxlength="300" spellcheck="false" autocomplete="off" aria-label="Model" />
+            <ElfInput v-model="model" class="max-lg:h-10" maxlength="300" spellcheck="false" autocomplete="off" aria-label="Model" />
           </label>
           <label class="grid gap-2">
             <ElfLabel>API key</ElfLabel>
-            <ElfInput v-model="aiConfig.key" type="password" class="max-lg:h-10" maxlength="300" autocomplete="off" spellcheck="false" aria-label="API key" />
+            <ElfInput v-model="apiKey" type="password" class="max-lg:h-10" maxlength="300" autocomplete="off" spellcheck="false" aria-label="API key" />
           </label>
           <p class="text-xs text-muted-foreground">Your key stays in this browser. Generating sends one small frame of your picture to the provider you chose.</p>
         </div>
