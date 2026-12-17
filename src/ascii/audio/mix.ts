@@ -86,7 +86,7 @@ export function softLimit(x: number): number {
 function addSource(l: Float32Array, r: Float32Array, rate: number, src: Pcm, startSec: number, offsetSec: number, durSec: number, gain: number, fadeIn: number, fadeOut: number): void {
   const n = l.length
   const s0 = Math.round(startSec * rate)
-  const count = Math.round(durSec * rate)
+  const count = Math.round((startSec + durSec) * rate) - s0
   const srcL = src.channels[0]!
   const srcR = src.channels[1] ?? srcL
   const sLen = srcL.length

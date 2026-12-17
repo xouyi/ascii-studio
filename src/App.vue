@@ -3,7 +3,7 @@ import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, r
 import {
   ElfBadge, ElfButton, ElfConfigProvider, ElfDropdownMenu, ElfDropdownMenuContent, ElfDropdownMenuItem, ElfDropdownMenuShortcut, ElfDropdownMenuTrigger, ElfSheet, ElfSheetContent, ElfSheetDescription, ElfSheetHeader, ElfSheetTitle, ElfSpinner, ElfToaster, ElfTooltip, ElfTooltipContent, ElfTooltipProvider, ElfTooltipTrigger, toast,
 } from '@xouyi/elfui'
-import { Camera, ChevronDown, CircleCheck, FolderOpen, Images, Keyboard, LoaderCircle, PanelLeft, QrCode, Redo2, TriangleAlert, Undo2 } from '@lucide/vue'
+import { Camera, ChevronDown, CircleCheck, FolderOpen, Images, Keyboard, LoaderCircle, MonitorUp, PanelLeft, QrCode, Redo2, TriangleAlert, Undo2 } from '@lucide/vue'
 import { APP_NAME, APP_AUTHOR, ACCEPT } from './constants'
 import { loadSettings, presetSettings, PRESETS, saveSettings, type Settings } from './ascii/settings'
 import { AsciiPipeline } from './ascii/pipeline'
@@ -21,7 +21,10 @@ import RecentList from './components/RecentList.vue'
 import QuickExport from './components/QuickExport.vue'
 import { hasFiles, selectMediaFiles } from './ascii/mediaFiles'
 import { frameCrop, frameHandlers, type FrameChoice } from './composables/useFrame'
-import { cameraStarting, cameraSupported, startCamera } from './composables/useCamera'
+import { cameraStarting, cameraSupported, screenSupported, startCamera } from './composables/useCamera'
+import { createCameraSource } from './ascii/camera'
+import { parseLive } from './ascii/liveParam'
+import { applyLinkOnLoad } from './composables/useShareLink'
 import { useRecentSidebar } from './composables/useRecentSidebar'
 import { fileKeyOf, MAX_PROJECT_FILE, type Project, type ProjectKind } from './ascii/projects'
 import { currentProjectId, loadAudioFiles, loadClipFiles, loadProjectFile, projects, projectsSupported, refreshProjects, removeProject, saveCurrent, trackFile, type AudioSnapshot, type SequenceSnapshot } from './composables/useProjects'
@@ -44,6 +47,12 @@ import { settingsTab } from './composables/useSettingsTab'
 const settings = reactive(loadSettings())
 baseLook.value = settings
 /** The loaded file as it is; crop and trim wrap it into `source`, which is what the rest of the app uses. */
+// Streamer mode (?live=camera|screen): only the art, filling the window (PreviewStage's full-screen view, started from the URL).
+const liveKind = parseLive(location.search)
+const liveHash = location.hash
+if (liveKind) applyLinkOnLoad(settings) // the side panel that normally does this is not mounted
+const liveStart = ref(false)
+const liveError = ref('')
 const base = shallowRef<FrameSource | null>(null)
 const source = shallowRef<FrameSource | null>(null)
 // Crop, trim, length and loop belong to the project, not to Settings: they are not in presets (each has its own reset), are saved
@@ -223,7 +232,14 @@ watch(
   { deep: true },
 )
 function onHide() {
-  if (document.visibilityState === 'hidden') flushSettings()
+  if (document.visibilityState === 'hidden') {
+    flushSettings()
+    if (projectTimer) void saveProjectNow()
+  }
+}
+function onPageHide() {
+  flushSettings()
+  if (projectTimer) void saveProjectNow()
 }
 
 // The open project is saved shortly after the last change: its settings and a fresh thumbnail.
@@ -860,15 +876,34 @@ async function openSource(next: FrameSource) {
   loading.value = false
   await closeProject()
   // A camera that is unplugged or loses permission freezes on its last frame; say why.
-  if (next.live) (next as FrameSource & { onended?: () => void }).onended = () => toast.warning('The camera was disconnected.')
+  if (next.live) (next as FrameSource & { onended?: () => void }).onended = () => toast.warning(next.notice ?? 'The camera was disconnected.')
   setSource(next)
   resetHistory()
+}
+
+/** Starts the live source of streamer mode; a refusal for lack of a gesture or permission leaves a Start button. */
+async function startLive() {
+  liveStart.value = false
+  liveError.value = ''
+  try {
+    await openSource(await createCameraSource(liveKind!))
+  } catch (e) {
+    const err = e as { name?: string; message?: string }
+    if (err?.name === 'NotAllowedError') liveStart.value = true
+    else liveError.value = err?.message || err?.name || 'Could not start.'
+  }
 }
 
 /** The header's camera button: starts the camera while a file is open. */
 async function useCamera() {
   if (loading.value) return
   const next = await startCamera()
+  if (next) await openSource(next)
+}
+
+async function shareScreen() {
+  if (loading.value) return
+  const next = await startCamera('screen')
   if (next) await openSource(next)
 }
 
@@ -1357,7 +1392,8 @@ function planSplit(c: SeqClipSpec, src: FrameSource, local: number, nid: string)
     const from = clipSourceIn(c)
     const to = c.trim ? Math.min(c.trim.end, src.duration) : src.duration
     const ta = fitTrim({ start: from, end: from + local }, src)
-    const tb = fitTrim({ start: from + local, end: to }, src)
+    // The second half starts exactly where the first ends (a first half that reaches the file end leaves nothing).
+    const tb = ta && ta.end < src.duration - 1e-6 ? fitTrim({ start: ta.end, end: to }, src) : null
     if (!ta || !tb || ta.end - ta.start < min || tb.end - tb.start < min) return null
     a.trim = ta
     b.trim = tb
@@ -1396,7 +1432,10 @@ async function splitSequenceClip(id: string): Promise<string | null> {
   }
   const local = (source.value?.time ?? b.time) - b.layout.starts[i]!
   const sig = JSON.stringify(list[i])
-  if (!planSplit(list[i]!, e.source, local, 'x')) return null
+  if (!planSplit(list[i]!, e.source, local, 'x')) {
+    toast.info('Nothing to split here.')
+    return null
+  }
   seqBusy = true
   try {
     const src = await loadAnother(e.file)
@@ -1419,7 +1458,10 @@ async function splitSingle(): Promise<string | null> {
   const kept = (edit.trim?.end ?? b.duration) - (edit.trim?.start ?? 0)
   const t = s.time
   const probe: SeqClipSpec = { id: 'x', name: f.name, kind: b.kind as SeqKind, length: null, trim: edit.trim ? { start: edit.trim.start, end: edit.trim.end } : null, after: defaultTransition() }
-  if (!(t >= MIN_CLIP_LENGTH) || !(kept - t >= MIN_CLIP_LENGTH) || !planSplit(probe, b, t, 'y')) return null
+  if (!(t >= MIN_CLIP_LENGTH) || !(kept - t >= MIN_CLIP_LENGTH) || !planSplit(probe, b, t, 'y')) {
+    toast.info('Nothing to split here.')
+    return null
+  }
   seqBusy = true
   try {
     const src = await loadAnother(f)
@@ -1822,6 +1864,14 @@ onMounted(() => {
   else setTimeout(prefetchChunks, 1500)
   // ?demo=1 | night | looks | sequence (the landing's "Try the demo") opens a demo, then the query is dropped.
   // ?open=handoff takes the files the landing page left in IndexedDB and opens them as if they were picked.
+  if (liveKind) {
+    try {
+      history.replaceState(history.state, '', location.pathname + location.search + liveHash) // keep the look for a reload
+    } catch {
+      /* ignore */
+    }
+    void startLive()
+  }
   const params = new URLSearchParams(location.search)
   const demo = params.get('demo')
   const handoff = params.get('open') === HANDOFF_PARAM
@@ -1850,7 +1900,7 @@ onMounted(() => {
   window.addEventListener('dragleave', onDragLeave)
   window.addEventListener('drop', onDrop)
   window.addEventListener('paste', onPaste)
-  window.addEventListener('pagehide', flushSettings)
+  window.addEventListener('pagehide', onPageHide)
   transportHandlers.trimBegin = trimBegin
   transportHandlers.setTrim = setTrim
   transportHandlers.trimEnd = trimEnd
@@ -1890,7 +1940,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('dragleave', onDragLeave)
   window.removeEventListener('drop', onDrop)
   window.removeEventListener('paste', onPaste)
-  window.removeEventListener('pagehide', flushSettings)
+  window.removeEventListener('pagehide', onPageHide)
   document.removeEventListener('visibilitychange', onHide)
   delete transportHandlers.trimBegin
   delete transportHandlers.setTrim
@@ -1914,7 +1964,12 @@ onBeforeUnmount(() => {
 <template>
   <ElfConfigProvider locale="en">
     <ElfTooltipProvider>
-      <div class="flex h-dvh flex-col bg-background text-foreground">
+      <div v-if="liveKind" class="fixed inset-0 flex items-center justify-center" :style="{ background: settings.bgColor }">
+        <PreviewStage v-if="source && base" ref="stage" kiosk :source="source" :base="base" :edit="edit" :settings="settings" @shown="onShown" />
+        <ElfButton v-else-if="liveStart" @click="startLive">Start</ElfButton>
+        <p v-else-if="liveError" class="px-4 text-center text-xs text-neutral-500">{{ liveError }}</p>
+      </div>
+      <div v-else class="flex h-dvh flex-col bg-background text-foreground">
         <header class="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border px-4 py-2 max-sm:gap-x-1 max-sm:px-3">
           <ElfTooltip v-if="available">
             <ElfTooltipTrigger as-child>
@@ -1993,6 +2048,10 @@ onBeforeUnmount(() => {
                   <Camera class="size-4" aria-hidden="true" />
                   Camera
                 </ElfDropdownMenuItem>
+                <ElfDropdownMenuItem v-if="screenSupported && !source.live" :disabled="loading || cameraStarting" @select="shareScreen">
+                  <MonitorUp class="size-4" aria-hidden="true" />
+                  Share screen
+                </ElfDropdownMenuItem>
                 <ElfDropdownMenuItem v-if="!qr" :disabled="loading" @select="openQrDialog">
                   <QrCode class="size-4" aria-hidden="true" />
                   QR code
@@ -2053,7 +2112,7 @@ onBeforeUnmount(() => {
           <p class="rounded-xl border border-dashed border-primary px-8 py-10 text-lg font-medium">Drop the file</p>
         </div>
       </div>
-      <ElfToaster :position="toastPosition" />
+      <ElfToaster v-if="!liveKind" :position="toastPosition" />
     </ElfTooltipProvider>
   </ElfConfigProvider>
 </template>

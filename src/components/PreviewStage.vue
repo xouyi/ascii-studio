@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, toRaw, watch } from 'vue'
 import { ElfButton, ElfImageCompare, ElfSlider, ElfToggle, ElfToggleGroup, ElfToggleGroupItem, ElfTooltip, ElfTooltipContent, ElfTooltipTrigger } from '@xouyi/elfui'
-import { Camera, Crop, Maximize, Play, RotateCcw, Scan, Snowflake, SquareSplitHorizontal, Video, X } from '@lucide/vue'
+import { Camera, Crop, Link, Maximize, PersonStanding, Play, RotateCcw, Scan, Snowflake, SquareSplitHorizontal, Video, X } from '@lucide/vue'
 import {
   CROP_HANDLES,
   cloneEdit,
@@ -25,7 +25,8 @@ import TextBox from './TextBox.vue'
 import PortalLayer from './PortalLayer.vue'
 import * as handTracker from '../ascii/handTracker'
 import { createPortal, stepPortal, type Pt, type Quad } from '../ascii/portal'
-import { drawPortal } from '../ascii/portalDraw'
+import { blendMask, drawMasked, drawPortal, type MaskMode } from '../ascii/portalDraw'
+import * as segmenter from '../ascii/segmenter'
 import { presetOf } from '../ascii/frames'
 import { CameraRecorder, canRecordCamera, snapshot, stamp, type RecorderStop, type RecordSource } from '../ascii/cameraCapture'
 import { savePhoto } from '../composables/useProjects'
@@ -36,8 +37,9 @@ import { PLAYING_PIXELS, PREVIEW_PIXELS, PreviewRenderer, type PreviewShown } fr
 import type { Settings } from '../ascii/settings'
 import type { FrameSource } from '../ascii/source'
 import { isTyping, overlayOpen, takesArrows, takesLetters, takesSpace } from '../composables/keys'
-import { busy, downloadPng } from '../composables/useExport'
-import { baseName, downloadBlob } from '../ascii/export'
+import { busy, downloadPng, saveBlob, shareOpts } from '../composables/useExport'
+import { baseName, copyText, downloadBlob, fileOf } from '../ascii/export'
+import { shareUrlFor } from '../ascii/shareLink'
 import { qrActive } from '../composables/useQr'
 import { AudioPlayer } from '../ascii/audio/player'
 import {
@@ -45,14 +47,15 @@ import {
 } from '../composables/useAudioTimeline'
 
 /** `source` is what is shown (cropped and trimmed); `base` is the file as loaded, which the edit controls work on. */
-const props = defineProps<{ source: FrameSource; base: FrameSource; edit: EditSpec; settings: Settings }>()
+const props = defineProps<{ source: FrameSource; base: FrameSource; edit: EditSpec; settings: Settings; kiosk?: boolean }>()
 const emit = defineEmits<{ info: [text: string]; shown: []; crop: [crop: CropSpec]; recorded: [file: File] }>()
 
 const canvasEl = ref<HTMLCanvasElement>()
 const originalEl = ref<HTMLCanvasElement>()
 const boxEl = ref<HTMLDivElement>()
 const stageEl = ref<HTMLDivElement>()
-const fullscreen = ref(false)
+// kiosk (streamer mode, ?live=): the full-screen view from the start, never left and without the Fullscreen API.
+const fullscreen = ref(!!props.kiosk)
 /** The size line shown in the toolbar above the picture. */
 const info = ref('')
 const recording = ref(false)
@@ -333,6 +336,7 @@ function onShown(shown: PreviewShown) {
   if (frame.value.w !== shown.cssWidth || frame.value.h !== shown.cssHeight) frame.value = { w: shown.cssWidth, h: shown.cssHeight }
   frameSource.value = drawing
   if (portalOn.value) portalFrame()
+  else if (maskOn.value) maskFrame()
   emit('shown')
   shownListeners.forEach((cb) => cb())
   const text = `${(drawing ?? props.source).width} x ${(drawing ?? props.source).height} px, ${shown.cols} x ${shown.rows} cells`
@@ -467,10 +471,11 @@ const wake = () => player.resume()
 // Full screen is an in-page overlay first, so it still works where the browser refuses the
 // native Fullscreen API (embedded views, iOS); native full screen is requested on top of it.
 function onFullscreenChange() {
-  if (!document.fullscreenElement) fullscreen.value = false
+  if (!document.fullscreenElement && !props.kiosk) fullscreen.value = false
 }
 
 async function toggleFullscreen() {
+  if (props.kiosk) return
   fullscreen.value = !fullscreen.value
   try {
     if (fullscreen.value) await stageEl.value?.requestFullscreen?.()
@@ -600,6 +605,7 @@ onBeforeUnmount(() => {
   endGesture()
   cancelRecording(true)
   setPortal(false)
+  setMask(false)
   clearTimeout(flashTimer)
   document.removeEventListener('fullscreenchange', onFullscreenChange)
   window.removeEventListener('keydown', onKey)
@@ -624,6 +630,7 @@ watch(() => props.source, bind)
 watch(() => props.source, () => {
   cancelRecording(true)
   setPortal(false)
+  setMask(false)
 })
 watch(() => props.settings, requestRender, { deep: true })
 watch(showOriginal, requestRender)
@@ -658,7 +665,7 @@ const portalOn = ref(false)
 const portalLoading = ref(false)
 const portalLayer = ref<InstanceType<typeof PortalLayer>>()
 const portalColor = ref('#fff')
-const portalShown = computed(() => portalOn.value && !showOriginal.value && !freeEditing.value)
+const portalShown = computed(() => (portalOn.value || maskOn.value) && !showOriginal.value && !freeEditing.value)
 let portalState = createPortal()
 /** The window in normalized coordinates of the shown (cropped) picture; null while closed. */
 let portalWin: Quad | null = null
@@ -684,6 +691,7 @@ function portalFrame() {
 }
 
 async function setPortal(on: boolean) {
+  if (on) setMask(false)
   if (!on) {
     portalOn.value = false
     portalState = createPortal()
@@ -711,21 +719,71 @@ async function setPortal(on: boolean) {
   requestRender()
 }
 
+// ---- Mask: the person (or the room) as ASCII, the rest as the normal camera picture. Nothing here runs,
+// and nothing is loaded, until the toggle is switched on. Shares the Portal's layer and drawShown.
+const maskOn = ref(false)
+const maskLoading = ref(false)
+const maskMode = ref<MaskMode>('person')
+let maskData: segmenter.Mask | null = null
+let maskT = 0
+
+/** Runs on every preview frame: segments the newest camera frame, steadies the edge and redraws the layer. */
+function maskFrame() {
+  const video = (props.base as { video?: HTMLVideoElement }).video
+  const now = performance.now()
+  const m = video ? segmenter.segment(video, now) : null
+  if (m) {
+    // 0.036 s: about 60 % new at 30 fps. The edge flickers from frame to frame otherwise.
+    if (maskData && maskData.width === m.width && maskData.height === m.height) blendMask(m.data, maskData.data, (now - maskT) / 1000, 0.036)
+    maskData = m
+    maskT = now
+  }
+  if (maskData) portalLayer.value?.drawMask(maskData, maskMode.value, cropped.value, props.base.width, props.base.height)
+}
+
+async function setMask(on: boolean) {
+  if (!on) {
+    maskOn.value = false
+    maskData = null
+    segmenter.close()
+    return
+  }
+  if (maskOn.value || maskLoading.value) return
+  setPortal(false)
+  const src = props.source
+  maskLoading.value = true
+  try {
+    await segmenter.load()
+  } catch (e) {
+    console.error(e)
+    toast.error('The mask model could not be loaded.')
+    return
+  } finally {
+    maskLoading.value = false
+  }
+  if (props.source !== src) return // closed meanwhile (the watcher already closed the segmenter)
+  portalColor.value = getComputedStyle(boxEl.value!).getPropertyValue('--elf-primary').trim() || '#fff'
+  maskT = performance.now()
+  maskOn.value = true
+  requestRender()
+}
+
 /** The picture as seen, for a photo or a recording: the ASCII canvas, with the camera around the window when Portal is on. */
 function drawShown(ctx: CanvasRenderingContext2D, dw: number, dh: number) {
   // H.264 and the photo have no alpha: a transparent look is drawn on its background colour.
   ctx.fillStyle = props.settings.bgColor
   ctx.fillRect(0, 0, dw, dh)
-  if (portalOn.value) drawPortal(ctx, dw, dh, props.source, portalWin, portalColor.value, canvasEl.value!)
+  if (maskOn.value && maskData) drawMasked(ctx, dw, dh, props.source, maskData, maskMode.value, cropped.value, props.base.width, props.base.height, canvasEl.value!)
+  else if (portalOn.value) drawPortal(ctx, dw, dh, props.source, portalWin, portalColor.value, canvasEl.value!)
   else ctx.drawImage(canvasEl.value!, 0, 0, dw, dh)
 }
 
-function portalPhoto(name: string): Promise<boolean> {
+function portalPhoto(name: string): Promise<File | undefined> {
   const out = document.createElement('canvas')
   out.width = canvasEl.value!.width
   out.height = canvasEl.value!.height
   drawShown(out.getContext('2d')!, out.width, out.height)
-  return new Promise((resolve) => out.toBlob((b) => (b ? (downloadBlob(b, name), resolve(true)) : resolve(false)), 'image/png'))
+  return new Promise((resolve) => out.toBlob((b) => (b ? (downloadBlob(b, name), resolve(fileOf(b, name))) : resolve(undefined)), 'image/png'))
 }
 
 function takePhoto() {
@@ -734,20 +792,21 @@ function takePhoto() {
   photoBusy.value = true
   void (async () => {
     try {
-      const settings = JSON.parse(JSON.stringify(props.settings)) as Settings
+      // Through previewSettings, so a photo taken with Live mic on shows what is on screen.
+      const settings = JSON.parse(JSON.stringify(previewSettings(props.settings, src.time))) as Settings
       const edit = cloneEdit(props.edit)
       // Everything that reads the picture starts in this one tick, so all three see the same frame.
       const when = new Date()
       const artName = `camera-ascii-${stamp(when)}.png`
-      const art = portalOn.value && canvasEl.value?.width ? portalPhoto(artName) : downloadPng(src, settings, { name: artName, quiet: true })
+      const art = (portalOn.value || maskOn.value) && canvasEl.value?.width ? portalPhoto(artName) : downloadPng(src, settings, { name: artName, quiet: true })
       const shot = snapshot(props.base, when)
       const thumb = canvasEl.value && !freeEditing.value ? thumbnailOf(canvasEl.value) : Promise.resolve(null)
       shutter()
       const file = await shot.file.catch(() => null)
       const downloaded = await art
       const saved = file ? await savePhoto(file, settings, edit, await thumb.catch(() => null)) : false
-      if (downloaded && saved) toast.success('Photo downloaded and saved to Recent.')
-      else if (downloaded) toast.warning('Photo downloaded, but it could not be saved to Recent.')
+      if (downloaded && saved) toast.success('Photo downloaded and saved to Recent.', shareOpts(downloaded))
+      else if (downloaded) toast.warning('Photo downloaded, but it could not be saved to Recent.', shareOpts(downloaded))
       else if (saved) toast.success('Photo saved to Recent.')
       else if (!file) toast.error('Could not take the photo.')
     } catch (e) {
@@ -757,6 +816,16 @@ function takePhoto() {
       photoBusy.value = false
     }
   })()
+}
+
+/** The streamer-mode link for this look: the shared-look link with ?live= in front of the hash. */
+async function copyLiveLink() {
+  try {
+    await copyText(shareUrlFor(props.settings).replace('#', `?live=${props.source.name === 'Screen' ? 'screen' : 'camera'}#`))
+    toast.success('Live link copied.')
+  } catch {
+    toast.error('Could not copy the link.')
+  }
 }
 
 function shutter() {
@@ -842,8 +911,7 @@ async function stopRecording(reason?: RecorderStop) {
     }
     if (reason === 'limit') toast.info('Recording stopped at the 2 minute limit.')
     if (recAscii) {
-      downloadBlob(res.file, `${baseName()}.mp4`)
-      toast.success('Video downloaded.')
+      saveBlob(res.file, `${baseName()}.mp4`, 'Video downloaded.')
     } else emit('recorded', res.file)
   } catch (e) {
     if (token !== recToken) return
@@ -1032,9 +1100,21 @@ function fmt(t: number): string {
         </ElfTooltipTrigger>
         <ElfTooltipContent>{{ playLabel }} (Space)</ElfTooltipContent>
       </ElfTooltip>
-      <ElfButton variant="outline" :class="portalOn ? 'bg-primary/15 text-primary ring-1 ring-primary/50 hover:bg-primary/20 hover:text-primary' : ''" :aria-pressed="portalOn" :loading="portalLoading" @click="setPortal(!portalOn)">
+      <ElfButton v-if="source.name !== 'Screen'" variant="outline" :class="portalOn ? 'bg-primary/15 text-primary ring-1 ring-primary/50 hover:bg-primary/20 hover:text-primary' : ''" :aria-pressed="portalOn" :loading="portalLoading" :disabled="maskLoading" @click="setPortal(!portalOn)">
         <Scan class="size-4" aria-hidden="true" />
         Portal
+      </ElfButton>
+      <ElfButton v-if="source.name !== 'Screen'" variant="outline" :class="maskOn ? 'bg-primary/15 text-primary ring-1 ring-primary/50 hover:bg-primary/20 hover:text-primary' : ''" :aria-pressed="maskOn" :loading="maskLoading" :disabled="portalLoading" @click="setMask(!maskOn)">
+        <PersonStanding class="size-4" aria-hidden="true" />
+        Mask
+      </ElfButton>
+      <ElfToggleGroup v-if="maskOn" :model-value="maskMode" type="single" variant="outline" size="sm" joined aria-label="Mask" @update:model-value="(v) => (maskMode = (v as MaskMode) ?? maskMode)">
+        <ElfToggleGroupItem value="person">Person</ElfToggleGroupItem>
+        <ElfToggleGroupItem value="background">Background</ElfToggleGroupItem>
+      </ElfToggleGroup>
+      <ElfButton variant="outline" @click="copyLiveLink">
+        <Link class="size-4" aria-hidden="true" />
+        Copy live link
       </ElfButton>
       <ElfButton :disabled="photoBusy || busy !== null" @click="takePhoto">
         <Camera class="size-4" aria-hidden="true" />

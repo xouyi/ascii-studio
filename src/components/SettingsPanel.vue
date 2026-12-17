@@ -18,12 +18,12 @@ const ReactiveTab = defineAsyncComponent(() => import('./ReactiveTab.vue'))
 const QrTab = defineAsyncComponent(() => import('./QrTab.vue'))
 
 const settings = defineModel<Settings>({ required: true })
-defineProps<{ source: FrameSource | null }>()
+const props = defineProps<{ source: FrameSource | null }>()
 
 
-/** Audio FX can only do something when the project has a timeline or sound (a still with sound has one too). */
+/** Audio FX need a timeline or sound, or any open source (Live mic works on a camera, a screen and a still too); a QR code has none. */
 const bar = ref<HTMLElement | null>(null)
-const audioFx = computed(() => !qrActive.value && (timelineDuration.value > 0 || hasAudio.value))
+const audioFx = computed(() => !qrActive.value && (timelineDuration.value > 0 || hasAudio.value || !!props.source))
 /** The shown tab: Audio FX falls back to Look while it is unavailable, without touching the stored choice. */
 const active = computed({
   get: (): SettingsTab => {

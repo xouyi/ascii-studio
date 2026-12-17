@@ -4,6 +4,7 @@
 import { Renderer, type RenderOptions } from './render'
 import type { AsciiFrame } from './convert'
 import { finishToBitmap } from './finish'
+import { ensureFamily } from './fonts'
 
 export interface PreviewJob {
   id: number
@@ -20,6 +21,7 @@ self.onmessage = async (e: MessageEvent<PreviewJob>) => {
   const { id, frame, options, scale } = e.data
   const port = self as unknown as Worker
   try {
+    await ensureFamily(options.fontFamily) // before any measuring; throws where the worker has no font support, and the page then draws itself
     renderer ??= new Renderer(new OffscreenCanvas(2, 2) as unknown as HTMLCanvasElement)
     // Finish overlays are drawn here on a canvas and handed over as a bitmap, so the picture is not read back.
     const { finish, ...plain } = options

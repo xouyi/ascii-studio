@@ -1,7 +1,10 @@
 import { computed, ref, watch } from 'vue'
 import { toast } from '@xouyi/elfui'
-import { baseName, canExportAudio, copyImage, copyText, DEFAULT_VIDEO_QUALITY, downloadBlob, ExportAbort, exportGif, exportPng, exportText, isVideoQuality, recordTransparentVideo, recordVideo, type VideoQuality } from '../ascii/export'
-import { exportHtml, exportSvg } from '../ascii/exportMarkup'
+import { baseName, canExportAudio, canExportVideo, canShareFile, copyImage, copyText, DEFAULT_VIDEO_QUALITY, downloadBlob, ExportAbort, exportGif, exportPng, exportText, fileOf, isVideoQuality, recordTransparentVideo, recordVideo, shareFile, type VideoQuality } from '../ascii/export'
+import { ansiOf, exportAnsi, buildShell, mapTimeline } from '../ascii/exportAnsi'
+import { exportHtml, exportSvg, type MarkupInput } from '../ascii/exportMarkup'
+import { buildPlayerHtml, frameHtml } from '../ascii/exportPlayer'
+import { quickExportKind } from '../ascii/quickExportPlan'
 import type { Settings } from '../ascii/settings'
 import type { FrameSource } from '../ascii/source'
 import { whenSoundReady } from './useSequence'
@@ -33,7 +36,7 @@ function loadScale(): string {
   return '2'
 }
 
-export type ExportKind = 'png' | 'txt' | 'html' | 'svg' | 'copyhtml' | 'copy' | 'image' | 'video' | 'webm' | 'gif'
+export type ExportKind = 'png' | 'txt' | 'html' | 'svg' | 'copyhtml' | 'copy' | 'image' | 'video' | 'webm' | 'gif' | 'ans' | 'sh' | 'player'
 
 export const scale = ref(loadScale())
 export const busy = ref<ExportKind | null>(null)
@@ -105,14 +108,32 @@ export async function run<T>(kind: ExportKind, job: () => Promise<T>, errorText:
   }
 }
 
-/** `opts.name` replaces the file name and `opts.quiet` skips the success toast (the caller reports). Resolves true when the file was handed to the browser. */
-export async function downloadPng(src: FrameSource, s: Settings, opts: { name?: string; quiet?: boolean } = {}): Promise<boolean> {
+/** Toast options with a Share button when the browser can share this file (a share needs a fresh tap, so not right after a long export). */
+export function shareOpts(file: File) {
+  if (!canShareFile(file)) return undefined
+  const onClick = () => shareFile(file).catch(() => void toast.error('Could not share the file.'))
+  return { duration: 15_000, action: { label: 'Share', altText: `Share ${file.name}`, onClick } }
+}
+
+/** Downloads the blob as `name` and shows the success toast, with Share when possible. */
+export function saveBlob(blob: Blob, name: string, message: string): File {
+  const file = fileOf(blob, name)
+  downloadBlob(file, name)
+  toast.success(message, shareOpts(file))
+  return file
+}
+
+/** `opts.name` replaces the file name, `opts.share` skips the download and `opts.quiet` skips the success toast (the caller reports). Resolves the saved file, or undefined when nothing was saved. */
+export async function downloadPng(src: FrameSource, s: Settings, opts: { name?: string; quiet?: boolean; share?: boolean } = {}): Promise<File | undefined> {
   s = effectiveSettings(s, src.time) // what is on screen at the current time
   const blob = await run('png', () => exportPng(src, s, Number(scale.value), activePreset.value, markOn()), 'Could not create the PNG.')
-  if (!blob) return false
-  downloadBlob(blob, opts.name ?? `${baseName()}.png`)
-  if (!opts.quiet) toast.success('PNG downloaded.')
-  return true
+  if (!blob) return undefined
+  const name = opts.name ?? `${baseName()}.png`
+  if (opts.share) return fileOf(blob, name) // the caller shares it instead of saving
+  if (!opts.quiet) return saveBlob(blob, name, 'PNG downloaded.')
+  const file = fileOf(blob, name)
+  downloadBlob(file, name)
+  return file
 }
 
 export async function downloadText(src: FrameSource, s: Settings) {
@@ -254,7 +275,7 @@ async function freeze(s: Settings, withSound: boolean, range: TimeRange | null) 
 }
 
 /** Saves the clip as MP4 (with the project's sound when it has some and "Include sound" is on) at the current frame's size. */
-export async function saveVideoNow(src: FrameSource, s: Settings) {
+export async function saveVideoNow(src: FrameSource, s: Settings, share = false): Promise<File | undefined> {
   await whenSoundReady() // hasAudio below must know the video's sound
   const wantAudio = canExportAudio() && hasAudio.value && includeAudio.value
   if (wantAudio && timelineDuration.value > MAX_MIX_SECONDS) toast.info('Sound is exported for the first 15 minutes only.')
@@ -273,12 +294,12 @@ export async function saveVideoNow(src: FrameSource, s: Settings) {
       watermark: markOn(),
     })
   }, 'Could not record the video.')
-  if (res) {
-    downloadBlob(res.blob, `${baseName()}.${res.ext}`)
-    toast.success(`Video downloaded (${res.ext.toUpperCase()}${res.audio ? ', with sound' : ''}).`)
-    if (wantAudio && !res.audio) toast.info('No sound was added: this browser could not encode the audio.')
-    for (const n of res.notes) toast.info(n)
-  }
+  if (!res) return undefined
+  const name = `${baseName()}.${res.ext}`
+  const file = share ? fileOf(res.blob, name) : saveBlob(res.blob, name, `Video downloaded (${res.ext.toUpperCase()}${res.audio ? ', with sound' : ''}).`)
+  if (wantAudio && !res.audio) toast.info('No sound was added: this browser could not encode the audio.')
+  for (const n of res.notes) toast.info(n)
+  return file
 }
 
 /** Plays the clip once in real time into a WebM that keeps the transparent background (silent). */
@@ -296,12 +317,11 @@ export async function saveTransparentVideoNow(src: FrameSource, s: Settings) {
     })
   }, 'Could not record the video.')
   if (res) {
-    downloadBlob(res.blob, `${baseName()}.webm`)
-    toast.success('Transparent video downloaded (WebM, no sound).')
+    saveBlob(res.blob, `${baseName()}.webm`, 'Transparent video downloaded (WebM, no sound).')
   }
 }
 
-export async function saveGifNow(src: FrameSource, s: Settings) {
+export async function saveGifNow(src: FrameSource, s: Settings, share = false): Promise<File | undefined> {
   const frame = activePreset.value
   const range = exportRange(src)
   const blob = await run('gif', async () => {
@@ -314,8 +334,63 @@ export async function saveGifNow(src: FrameSource, s: Settings) {
       watermark: markOn(),
     })
   }, 'Could not create the GIF.')
-  if (blob) {
-    downloadBlob(blob, `${baseName()}.gif`)
-    toast.success('GIF downloaded.')
+  if (!blob) return undefined
+  return share ? fileOf(blob, `${baseName()}.gif`) : saveBlob(blob, `${baseName()}.gif`, 'GIF downloaded.')
+}
+
+/** Whether this browser can share files at all (decided once on a tiny PNG); the Share buttons are hidden otherwise. */
+export const canShare = canShareFile(new File([new Uint8Array(1)], 'a.png', { type: 'image/png' }))
+
+/** The one-click export for the open file (the header's Export button), handed to the share sheet instead of downloaded. */
+export async function shareNow(src: FrameSource, s: Settings) {
+  const kind = quickExportKind({ live: !!src.live, animated: src.isAnimated, timeline: timelineDuration.value > 0, canVideo: canExportVideo() })
+  const file = kind === 'video' ? await saveVideoNow(src, s, true) : kind === 'gif' ? await saveGifNow(src, s, true) : kind === 'png' ? await downloadPng(src, s, { share: true }) : undefined
+  if (!file) return
+  try {
+    await shareFile(file)
+  } catch (e) {
+    // After a long export the tap that started it no longer counts: one more tap on the toast opens the sheet.
+    if (e instanceof DOMException && e.name === 'NotAllowedError') toast.success('Ready to share.', shareOpts(file))
+    else toast.error('Could not share the file.')
   }
+}
+
+// ---- Terminal output and animated HTML (text frames along the timeline).
+
+export async function downloadAnsi(src: FrameSource, s: Settings) {
+  s = effectiveSettings(s, src.time) // what is on screen at the current time
+  const text = await run('ans', async () => exportAnsi(src, s), 'Could not create the ANSI file.')
+  if (text !== undefined) {
+    downloadBlob(new Blob([text], { type: 'text/plain;charset=utf-8' }), `${baseName()}.ans`)
+    toast.success('ANSI file downloaded.')
+  }
+}
+
+/** Text frames of the clip (the loop range when "Loop range only" is on), exported with progress and cancel. */
+async function textFrames<T>(kind: ExportKind, src: FrameSource, s: Settings, fn: (m: MarkupInput) => T, errorText: string) {
+  const range = exportRange(src)
+  const res = await run(kind, async () => {
+    const { settingsAt } = await freeze(s, false, range)
+    return mapTimeline(range ? new RangeSource(src, range.start, range.end) : src, s, { onProgress: (p) => (progress.value = p), signal: signal(), settingsAt }, fn)
+  }, errorText)
+  if (res?.cut) toast.info('The export uses the first 30 s.')
+  return res
+}
+
+export async function saveShellNow(src: FrameSource, s: Settings) {
+  const res = await textFrames('sh', src, s, ansiOf, 'Could not create the script.')
+  if (res) {
+    downloadBlob(new Blob([buildShell(res.items, res.delays, src.name)], { type: 'text/x-shellscript;charset=utf-8' }), `${baseName()}.sh`)
+    toast.success('Script downloaded. Run it with sh in a terminal.')
+  }
+}
+
+export async function savePlayerNow(src: FrameSource, s: Settings) {
+  let shell: MarkupInput | undefined
+  const res = await textFrames('player', src, s, (m) => ((shell ??= m), frameHtml(m)), 'Could not create the HTML.')
+  if (!res || !shell) return
+  if (shell.frame.cols > 160) toast.info('More than 160 columns make a very large file.')
+  const blob = new Blob([buildPlayerHtml(res.items.map((html, i) => ({ html, delay: res.delays[i]! })), shell)], { type: 'text/html;charset=utf-8' })
+  downloadBlob(blob, `${baseName()}.html`)
+  toast.success(`Animated HTML downloaded (${blob.size >= 1e6 ? `${(blob.size / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(blob.size / 1e3))} KB`}).`)
 }

@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import { computed, reactive, useId } from 'vue'
-import { ElfButton, ElfInput, ElfLabel, ElfRadioGroup, ElfRadioGroupItem } from '@xouyi/elfui'
+import { computed, reactive, ref, useId } from 'vue'
+import { Plus, Trash2 } from '@lucide/vue'
+import { ElfButton, ElfInput, ElfLabel, ElfRadioGroup, ElfRadioGroupItem, ElfTooltip, ElfTooltipContent, ElfTooltipTrigger, toast } from '@xouyi/elfui'
+import { isUserFontId } from '../ascii/fonts'
+import { useFonts } from '../composables/useFonts'
 import { FINISH_PICKS, matchFinishPick } from '../ascii/finish'
 import { sectionDefaults, type SectionId } from '../ascii/lookSections'
 import { REGION_LOCKED_KEYS } from '../ascii/regions'
@@ -23,7 +26,25 @@ const modes: { value: ColorMode; label: string }[] = [
   { value: 'tint', label: 'Palette' },
 ]
 const charsetOptions = CHARSETS.map((c) => ({ value: c.id, label: c.label }))
-const fontOptions = FONTS.map((f) => ({ value: f.id, label: f.label }))
+const userFonts = useFonts()
+const fontOptions = computed(() => [...FONTS, ...userFonts.fonts.value].map((f) => ({ value: f.id, label: f.label })))
+const fontInput = ref<HTMLInputElement | null>(null)
+async function onFontFile(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  try {
+    s.value.fontId = (await userFonts.add(file)).id
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : 'This file is not a usable font.')
+  }
+}
+async function removeFont() {
+  const id = s.value.fontId
+  s.value.fontId = DEFAULT_SETTINGS.fontId
+  await userFonts.remove(id).catch(() => {})
+}
 const paletteOptions = [...PALETTES.map((p) => ({ value: p.id, label: p.label })), { value: CUSTOM_PALETTE_ID, label: 'Custom' }]
 const edgeOptions = [
   { value: 'off', label: 'Off' },
@@ -105,6 +126,16 @@ function resetAll() {
         <ElfInput :id="customId" class="max-lg:h-10" v-model="s.customChars" placeholder=" .oO@" autocomplete="off" spellcheck="false" />
       </div>
       <SelectField v-model="fontId" hint="fontId" label="Font" :options="fontOptions" />
+      <div class="flex items-center gap-2">
+        <input ref="fontInput" type="file" class="hidden" accept=".ttf,.otf,.woff,.woff2" aria-label="Choose font file" @change="onFontFile" />
+        <ElfButton variant="outline" size="sm" class="max-lg:h-10" @click="fontInput?.click()"><Plus class="size-3.5" aria-hidden="true" />Add font</ElfButton>
+        <ElfTooltip v-if="isUserFontId(s.fontId)">
+          <ElfTooltipTrigger as-child>
+            <ElfButton variant="outline" size="icon" class="size-8 shrink-0 max-lg:size-10" aria-label="Remove font" @click="removeFont"><Trash2 class="size-3.5" aria-hidden="true" /></ElfButton>
+          </ElfTooltipTrigger>
+          <ElfTooltipContent>Remove font</ElfTooltipContent>
+        </ElfTooltip>
+      </div>
       <SwitchField v-model="s.bold" hint="bold" label="Bold" />
     </SettingsSection>
 

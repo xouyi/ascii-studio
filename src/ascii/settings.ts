@@ -1,5 +1,6 @@
 // Settings model, presets and persistence. Framework-free.
 
+import { fontLabel, isFontReady, isUserFontId, userFontFamily } from './fonts'
 import type { TextOverlay } from './textOverlay'
 
 export type ColorMode = 'color' | 'mono' | 'tint'
@@ -189,7 +190,7 @@ const NUMBER_RANGES: Partial<Record<keyof Settings, [number, number]>> = {
   grain: [0, 100], vignette: [0, 100], scanlines: [0, 100], paper: [0, 100], dust: [0, 100], age: [0, 100], lightLeak: [0, 100],
 }
 const CHOICES: Partial<Record<keyof Settings, string[]>> = {
-  charset: CHARSETS.map((c) => c.id), fontId: FONTS.map((f) => f.id), paletteId: [...PALETTES.map((p) => p.id), CUSTOM_PALETTE_ID],
+  charset: CHARSETS.map((c) => c.id), paletteId: [...PALETTES.map((p) => p.id), CUSTOM_PALETTE_ID],
   colorMode: ['color', 'mono', 'tint'], dither: ['none', 'floyd', 'ordered'], edgeMode: ['off', 'over', 'only'],
 }
 
@@ -197,6 +198,7 @@ const CHOICES: Partial<Record<keyof Settings, string[]>> = {
 function isValid(key: keyof Settings, v: unknown): boolean {
   const range = NUMBER_RANGES[key]
   if (range) return typeof v === 'number' && Number.isFinite(v) && v >= range[0] && v <= range[1]
+  if (key === 'fontId') return FONTS.some((f) => f.id === v) || isUserFontId(v)
   const choices = CHOICES[key]
   if (choices) return choices.includes(v as string)
   if (key === 'monoColor' || key === 'bgColor' || key === 'paletteDark' || key === 'paletteMid' || key === 'paletteLight') return typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)
@@ -232,8 +234,12 @@ export function saveSettings(s: Settings): void {
   }
 }
 
+/** A user font counts only once it is loaded in this scope; until then (or when it was deleted or never existed here) the default font stands in. */
 export function getFont(id: string): FontChoice {
-  return FONTS.find((f) => f.id === id) ?? FONTS[0]!
+  const f = FONTS.find((f) => f.id === id)
+  if (f) return f
+  if (isUserFontId(id) && isFontReady(id)) return { id, label: fontLabel(id), family: userFontFamily(id, FONTS[0]!.family) }
+  return FONTS[0]!
 }
 
 export function getPalette(id: string): Palette {

@@ -2,7 +2,7 @@
 // library, its wasm and the model are served from this site (public/mediapipe) and fetched only when
 // Portal is first switched on; the camera picture never leaves the device.
 
-import type { HandLandmarker } from '@mediapipe/tasks-vision'
+import type { HandLandmarker, WasmFileset } from '@mediapipe/tasks-vision'
 import type { Hand } from './portal'
 
 // shortcut: SIMD build only (every current browser has it); add the nosimd files if old browsers matter
@@ -10,6 +10,17 @@ const WASM = '/mediapipe/wasm'
 const MODEL = '/mediapipe/hand_landmarker.task'
 /** At most this many detections a second. */
 const MIN_GAP_MS = 1000 / 30
+
+let fileset: Promise<WasmFileset> | null = null
+
+/** The MediaPipe wasm, loaded once and shared with the segmenter. */
+export function loadFileset(): Promise<WasmFileset> {
+  fileset ??= import('@mediapipe/tasks-vision').then((m) => m.FilesetResolver.forVisionTasks(WASM)).catch((e) => {
+    fileset = null
+    throw e
+  })
+  return fileset
+}
 
 let landmarker: HandLandmarker | null = null
 let loading: Promise<void> | null = null
@@ -26,9 +37,9 @@ export function load(): Promise<void> {
   loading ??= (async () => {
     const gen = generation
     try {
-      const { FilesetResolver, HandLandmarker } = await import('@mediapipe/tasks-vision')
-      const fileset = await FilesetResolver.forVisionTasks(WASM)
-      const make = (delegate: 'GPU' | 'CPU') => HandLandmarker.createFromOptions(fileset, { baseOptions: { modelAssetPath: MODEL, delegate }, runningMode: 'VIDEO', numHands: 2 })
+      const { HandLandmarker } = await import('@mediapipe/tasks-vision')
+      const wasm = await loadFileset()
+      const make = (delegate: 'GPU' | 'CPU') => HandLandmarker.createFromOptions(wasm, { baseOptions: { modelAssetPath: MODEL, delegate }, runningMode: 'VIDEO', numHands: 2 })
       const made = await (cpuOnly ? make('CPU') : make('GPU').catch(() => make('CPU')))
       if (gen !== generation) made.close()
       else landmarker = made

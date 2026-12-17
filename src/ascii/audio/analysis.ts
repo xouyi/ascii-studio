@@ -31,29 +31,30 @@ export interface EnvelopeStats {
 export const ANALYSIS_RATE = 60
 
 const N = 2048
+export const FFT_SIZE = N
 const HALF = N / 2
 const DB_FLOOR = -60
 const CURVE = 1.6
 const SILENT_DB = -120 // marker for a frame with no energy at all (exact digital silence)
 
 // Dynamic-range recovery (see recover()).
-const GATE_LO = -78 // dB: below this a band is inaudible and its envelope is exactly 0
-const GATE_HI = -60 // dB: above this the absolute-level gate is fully open
-const LOCAL_SECONDS = 2 // half-width of the moving-mean reference (4 s window)
-const ARC = 0.35 // share of the track-wide median in the reference: 0 = purely local (verse = chorus), 1 = purely global
+export const GATE_LO = -78 // dB: below this a band is inaudible and its envelope is exactly 0
+export const GATE_HI = -60 // dB: above this the absolute-level gate is fully open
+export const LOCAL_SECONDS = 2 // half-width of the moving-mean reference (4 s window)
+export const ARC = 0.35 // share of the track-wide median in the reference: 0 = purely local (verse = chorus), 1 = purely global
 const LOW_PCT = 0.15 // dB percentile mapped to 0
 const HIGH_PCT = 0.95 // dB percentile mapped to 1
-const SUSTAIN_CURVE = 1.2
+export const SUSTAIN_CURVE = 1.2
 const MIN_USE = 0.5 // narrowest spread of the finished envelope (10th..97th percentile) that is still stretched to the full scale
-const TOP = 0.88 // where the 97th percentile of a band that uses the whole scale lands (the rare peaks above reach 1)
-const BASE = 0.1 // floor of a present band, so a steady tone reads "on, calm" rather than dead
-const BAND_SUSTAIN = 0.85
-const BAND_ATTACK = 0.6
-const LEVEL_SUSTAIN = 0.85
-const LEVEL_ATTACK = 0.3
-const PRESENCE_FULL = 35 // dB below the level's 95th percentile a band still counts as present ...
-const PRESENCE_NONE = 50 // ... and where it counts as absent
-const BEAT_DECAY = 0.2 // s, time constant of a beat pulse
+export const TOP = 0.88 // where the 97th percentile of a band that uses the whole scale lands (the rare peaks above reach 1)
+export const BASE = 0.1 // floor of a present band, so a steady tone reads "on, calm" rather than dead
+export const BAND_SUSTAIN = 0.85
+export const BAND_ATTACK = 0.6
+export const LEVEL_SUSTAIN = 0.85
+export const LEVEL_ATTACK = 0.3
+export const PRESENCE_FULL = 35 // dB below the level's 95th percentile a band still counts as present ...
+export const PRESENCE_NONE = 50 // ... and where it counts as absent
+export const BEAT_DECAY = 0.2 // s, time constant of a beat pulse
 
 // ---------------------------------------------------------------- FFT (lazy tables, radix-2, in place)
 let tables: { cos: Float64Array; sin: Float64Array; rev: Uint16Array; hann: Float64Array } | null = null
@@ -150,7 +151,7 @@ function plainStats(bassDb: Float32Array, midDb: Float32Array, trebleDb: Float32
 }
 
 /** dB of a linear amplitude (1 = full-scale sine); SILENT_DB for none. */
-function toDb(amp: number): number {
+export function toDb(amp: number): number {
   return amp > 1e-9 ? 20 * Math.log10(amp) : SILENT_DB
 }
 const unitOfDb = (db: number) => (db <= DB_FLOOR ? 0 : db >= 0 ? 1 : (db - DB_FLOOR) / -DB_FLOOR)
@@ -274,13 +275,9 @@ export interface Analyser {
   result(): Envelopes
 }
 
-export function createAnalyser(pcm: Pcm, rate = ANALYSIS_RATE): Analyser {
-  const sr = pcm.sampleRate
-  const len = pcm.channels[0]?.length ?? 0
-  const total = len === 0 ? 0 : Math.max(1, Math.ceil((len / sr) * rate))
-  const chL = pcm.channels[0] ?? new Float32Array(0)
-  const chR = pcm.channels[1]
-  const binHz = sr / N
+/** FFT bin edges (inclusive) of the bass / mid / treble bands and of the beat-flux range, for an N-point FFT at `sampleRate`. */
+export function bandEdges(sampleRate: number) {
+  const binHz = sampleRate / N
   const bin = (hz: number) => Math.max(1, Math.min(HALF - 1, Math.round(hz / binHz)))
   const bassLo = bin(20)
   const bassHi = Math.max(bassLo, bin(150) - 1)
@@ -290,6 +287,16 @@ export function createAnalyser(pcm: Pcm, rate = ANALYSIS_RATE): Analyser {
   const trebHi = Math.max(trebLo, Math.min(HALF - 1, bin(12000)))
   const fluxLo = bin(30)
   const fluxHi = Math.max(fluxLo, bin(400))
+  return { bassLo, bassHi, midLo, midHi, trebLo, trebHi, fluxLo, fluxHi }
+}
+
+export function createAnalyser(pcm: Pcm, rate = ANALYSIS_RATE): Analyser {
+  const sr = pcm.sampleRate
+  const len = pcm.channels[0]?.length ?? 0
+  const total = len === 0 ? 0 : Math.max(1, Math.ceil((len / sr) * rate))
+  const chL = pcm.channels[0] ?? new Float32Array(0)
+  const chR = pcm.channels[1]
+  const { bassLo, bassHi, midLo, midHi, trebLo, trebHi, fluxLo, fluxHi } = bandEdges(sr)
 
   const bass = new Float32Array(total)
   const mid = new Float32Array(total)

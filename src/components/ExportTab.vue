@@ -8,7 +8,7 @@ import { videoLengthProblem } from '../ascii/frames'
 import type { Settings } from '../ascii/settings'
 import type { FrameSource } from '../ascii/source'
 import {
-  busy, cancelExport, copyAscii, copyHtml, includeAudio, copyPicture, downloadHtml, downloadPng, downloadSvg, downloadText, progress, rangeOnly, remainingText, saveGifNow, saveTransparentVideoNow, saveVideoNow, scale, SCALE_OPTIONS, videoQuality, watermark,
+  busy, canShare, cancelExport, copyAscii, copyHtml, includeAudio, copyPicture, downloadAnsi, downloadHtml, downloadPng, downloadSvg, downloadText, progress, rangeOnly, remainingText, saveGifNow, savePlayerNow, saveShellNow, saveTransparentVideoNow, saveVideoNow, scale, shareNow, SCALE_OPTIONS, videoQuality, watermark,
 } from '../composables/useExport'
 import { activePreset, chooseFrame, frameCrop } from '../composables/useFrame'
 import { hasAudio, loopRange, timelineDuration } from '../composables/useAudioTimeline'
@@ -129,10 +129,11 @@ const onGif = () => props.source && saveGifNow(props.source, props.settings)
         <ElfButton v-if="imageCopy" variant="outline" class="min-w-0 max-lg:h-10" :loading="busy === 'image'" :disabled="!!busy" @click="source && copyPicture(source, settings)">Copy image</ElfButton>
         <ElfButton variant="outline" class="min-w-0 max-lg:h-10" :disabled="!!busy" @click="source && downloadText(source, settings)">Text file</ElfButton>
         <ElfButton variant="outline" class="min-w-0 max-lg:h-10" :disabled="!!busy" @click="source && copyAscii(source, settings)">Copy text</ElfButton>
+        <ElfButton v-if="canShare" variant="outline" class="min-w-0 max-lg:h-10" :disabled="!!busy" @click="source && shareNow(source, settings)">Share</ElfButton>
       </div>
       <ElfDropdownMenu>
         <ElfDropdownMenuTrigger as-child>
-          <ElfButton variant="outline" class="w-full min-w-0 max-lg:h-10" :loading="busy === 'html' || busy === 'svg' || busy === 'copyhtml'" :disabled="!!busy">
+          <ElfButton variant="outline" class="w-full min-w-0 max-lg:h-10" :loading="busy === 'html' || busy === 'svg' || busy === 'copyhtml' || busy === 'ans'" :disabled="!!busy">
             More formats
             <ChevronDown class="size-3.5" aria-hidden="true" />
           </ElfButton>
@@ -140,6 +141,7 @@ const onGif = () => props.source && saveGifNow(props.source, props.settings)
         <ElfDropdownMenuContent align="end">
           <ElfDropdownMenuItem @select="source && downloadHtml(source, settings)">HTML file</ElfDropdownMenuItem>
           <ElfDropdownMenuItem @select="source && downloadSvg(source, settings)">SVG file</ElfDropdownMenuItem>
+          <ElfDropdownMenuItem @select="source && downloadAnsi(source, settings)">Save ANSI (.ans)</ElfDropdownMenuItem>
           <ElfDropdownMenuItem @select="source && copyHtml(source, settings)">Copy HTML</ElfDropdownMenuItem>
         </ElfDropdownMenuContent>
       </ElfDropdownMenu>
@@ -173,8 +175,14 @@ const onGif = () => props.source && saveGifNow(props.source, props.settings)
       </div>
     </section>
 
-    <div v-if="busy === 'video' || busy === 'gif'" class="grid gap-2" role="status">
-      <ElfProgress :model-value="Math.round(progress * 100)" :label="busy === 'video' ? 'Video recording progress' : 'GIF progress'" />
+    <section v-if="source.isAnimated" class="grid min-w-0 grid-cols-1 gap-2 border-t border-border pt-4" aria-labelledby="export-text-anim">
+      <h3 id="export-text-anim" class="text-xs font-medium text-muted-foreground">Text animation</h3>
+      <ElfButton variant="outline" class="w-full max-lg:h-10" :loading="busy === 'sh'" :disabled="!!busy" @click="source && saveShellNow(source, settings)">Save terminal animation (.sh)</ElfButton>
+      <ElfButton variant="outline" class="w-full max-lg:h-10" :loading="busy === 'player'" :disabled="!!busy" @click="source && savePlayerNow(source, settings)">Save animated HTML</ElfButton>
+    </section>
+
+    <div v-if="busy === 'video' || busy === 'gif' || busy === 'sh' || busy === 'player'" class="grid gap-2" role="status">
+      <ElfProgress :model-value="Math.round(progress * 100)" :label="busy === 'video' ? 'Video recording progress' : busy === 'gif' ? 'GIF progress' : 'Text animation progress'" />
       <div class="flex items-center justify-between gap-3">
         <span class="text-xs text-muted-foreground tabular-nums">{{ Math.round(progress * 100) }}%<template v-if="remainingText"> · {{ remainingText }}</template></span>
         <ElfButton variant="outline" size="sm" @click="cancelExport">Cancel</ElfButton>

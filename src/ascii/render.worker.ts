@@ -2,6 +2,7 @@
 // Renders converted ASCII frames off the main thread and hands back VideoFrames for encoding.
 
 import { Renderer } from './render'
+import { ensureFamily } from './fonts'
 import type { RenderJob } from './export'
 import { blendWatermark } from './watermark'
 import { BT709_TAG, rgbaToI420 } from './yuv'
@@ -32,10 +33,11 @@ function stretch(data: Uint8ClampedArray, w: number, h: number, tw: number, th: 
   return ctx.getImageData(0, 0, tw, th).data
 }
 
-self.onmessage = (e: MessageEvent<{ id: number; job: RenderJob }>) => {
+self.onmessage = async (e: MessageEvent<{ id: number; job: RenderJob }>) => {
   const { id, job } = e.data
   const port = self as unknown as Worker
   try {
+    await ensureFamily(job.options.fontFamily)
     renderer ??= new Renderer(new OffscreenCanvas(2, 2) as unknown as HTMLCanvasElement)
     let { data, width, height } = renderer.renderPixels(job.frame, job.options, job.scale)
     // A fixed output size (social frames) stretches the picture by the few pixels the cell grid is off.

@@ -84,11 +84,17 @@ function fontString(size: number, bold: boolean, family: string): string {
   return `${bold ? 700 : 400} ${size}px ${family}`
 }
 
+/** Advance of 'M' in the current font; a font that reports none (broken or empty) gets a typical monospace width, never 0 or NaN. */
+function mWidth(ctx: CanvasRenderingContext2D, size: number): number {
+  const w = ctx.measureText('M').width
+  return Number.isFinite(w) && w > 0 ? w : size * 0.6
+}
+
 /** Glyph width / glyph height of the font (cell aspect used to avoid stretched output). */
 export function measureCharAspect(family: string, bold: boolean): number {
   const ctx = getMeasureCtx()
   ctx.font = fontString(100, bold, family)
-  return ctx.measureText('M').width / (100 * LINE_HEIGHT)
+  return mWidth(ctx, 100) / (100 * LINE_HEIGHT)
 }
 
 function luminanceOf(hex: string): number {
@@ -132,7 +138,7 @@ export function layoutFor(frame: Pick<AsciiFrame, 'cols' | 'rows'>, o: LayoutOpt
   const m = getMeasureCtx()
   const size = o.fontSize * scale
   m.font = fontString(size, o.bold, o.fontFamily)
-  const cellW = m.measureText('M').width
+  const cellW = mWidth(m, size)
   const cellH = size * LINE_HEIGHT
   const grid = o.baseGrid ?? frame
   let width = Math.ceil(grid.cols * cellW)

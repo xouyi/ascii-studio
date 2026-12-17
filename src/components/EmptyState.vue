@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { ElfButton, ElfFileUpload, toast } from '@xouyi/elfui'
-import { Camera, Play, QrCode } from '@lucide/vue'
+import { Camera, MonitorUp, Play, QrCode } from '@lucide/vue'
 import { MAX_SEQ_CLIPS } from '../ascii/sequenceTimeline'
 import { ACCEPT } from '../constants'
-import { cameraStarting, cameraSupported, startCamera } from '../composables/useCamera'
+import { cameraStarting, cameraSupported, screenSupported, startCamera } from '../composables/useCamera'
 
 import type { FrameSource } from '../ascii/source'
 
@@ -27,10 +27,16 @@ const DEMOS = [
 ] as const
 
 const canCamera = cameraSupported
+const canScreen = screenSupported
 const starting = cameraStarting
 
 async function useCamera() {
   const source = await startCamera()
+  if (source) emit('source', source)
+}
+
+async function shareScreen() {
+  const source = await startCamera('screen')
   if (source) emit('source', source)
 }
 
@@ -60,10 +66,14 @@ function onReject(items: { file: File; message: string }[]) {
           <span class="truncate">{{ d.label }}</span>
         </ElfButton>
       </div>
-      <div class="grid gap-2" :class="canCamera ? 'grid-cols-2' : ''">
+      <div class="grid auto-cols-fr grid-flow-col gap-2">
         <ElfButton v-if="canCamera" variant="outline" class="max-lg:h-10" :disabled="starting" :loading="starting" @click="useCamera">
           <Camera v-if="!starting" class="size-4" aria-hidden="true" />
-          <span class="truncate">{{ starting ? 'Starting camera…' : 'Use camera' }}</span>
+          <span class="truncate">Use camera</span>
+        </ElfButton>
+        <ElfButton v-if="canScreen" variant="outline" class="max-lg:h-10" :disabled="starting" @click="shareScreen">
+          <MonitorUp class="size-4 shrink-0" aria-hidden="true" />
+          <span class="truncate">Share screen</span>
         </ElfButton>
         <ElfButton variant="outline" class="max-lg:h-10" @click="emit('qr')">
           <QrCode class="size-4 shrink-0" aria-hidden="true" />

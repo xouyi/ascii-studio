@@ -32,12 +32,13 @@ export function clampClip(c: AudioClipSpec, audioLength?: number): AudioClipSpec
 
 /**
  * Splits a clip at timeline time `t` into two that sound exactly like the original. Returns null when `t`
- * is closer than MIN_CLIP_DURATION to either end. The left part keeps the id; the right part gets `rightId`.
+ * is closer than MIN_CLIP_DURATION to either end, or falls inside the fade-in or fade-out (a half fade cannot be stored). The left part keeps the id; the right part gets `rightId`.
  * The fade-in stays on the left, the fade-out on the right.
  */
 export function splitClip(c: AudioClipSpec, t: number, rightId: string): [AudioClipSpec, AudioClipSpec] | null {
   if (!Number.isFinite(t) || t < c.start + MIN_CLIP_DURATION || t > c.start + c.duration - MIN_CLIP_DURATION) return null
   const cut = t - c.start
+  if (cut < c.fadeIn || cut > c.duration - c.fadeOut) return null
   const left: AudioClipSpec = { ...c, duration: cut, fadeIn: Math.min(c.fadeIn, cut), fadeOut: 0 }
   const right: AudioClipSpec = { ...c, id: rightId, start: t, offset: c.offset + cut, duration: c.duration - cut, fadeIn: 0, fadeOut: Math.min(c.fadeOut, c.duration - cut) }
   return [left, right]

@@ -329,7 +329,7 @@ export class SequenceSource implements FrameSource {
       sources,
       (i) => this.decode(i),
       ENGINE_RATE,
-      () => this.disposed,
+      () => this.disposed || this.released,
       (n) => {
         out = new AudioBuffer({ length: n, numberOfChannels: 2, sampleRate: ENGINE_RATE })
         return [out.getChannelData(0), out.getChannelData(1)]

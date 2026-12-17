@@ -12,9 +12,14 @@ import TipButton from './TipButton.vue'
 const props = defineProps<{ clip: AudioClipSpec }>()
 const emit = defineEmits<{ select: [id: string | null] }>()
 
+/** The playhead is inside one of the clip's fades: a split there would change the loudness, so it is refused. */
+const inFade = computed(() => {
+  const cut = transport.time.value - props.clip.start
+  return cut > 0 && cut < props.clip.duration && (cut < props.clip.fadeIn || cut > props.clip.duration - props.clip.fadeOut)
+})
 const canSplit = computed(() => {
   const t = transport.time.value
-  return t >= props.clip.start + MIN_CLIP_DURATION && t <= props.clip.start + props.clip.duration - MIN_CLIP_DURATION && audioSpec.clips.length < MAX_CLIPS
+  return !inFade.value && t >= props.clip.start + MIN_CLIP_DURATION && t <= props.clip.start + props.clip.duration - MIN_CLIP_DURATION && audioSpec.clips.length < MAX_CLIPS
 })
 const full = computed(() => audioSpec.clips.length >= MAX_CLIPS)
 const round2 = (v: number) => Math.round(v * 100) / 100
@@ -55,7 +60,7 @@ function dup() {
     <LabeledSlider label="Volume" aria="Clip volume" wide :value="Math.round(clip.gain * 100)" :min="0" :max="200" :step="1" :text="`${Math.round(clip.gain * 100)}%`" @change="updateClip(clip.id, { gain: $event / 100 })" />
     <FadeMenu aria="Clip" :fade-in="clip.fadeIn" :fade-out="clip.fadeOut" :max="clip.duration" @update:fade-in="updateClip(clip.id, { fadeIn: $event })" @update:fade-out="updateClip(clip.id, { fadeOut: $event })" />
     <span class="ml-auto flex shrink-0 items-center gap-0.5">
-      <TipButton label="Split at playhead" :tip="canSplit ? 'Split at playhead (S)' : 'Move the playhead over the clip to split'" :disabled="!canSplit" @click="split"><Scissors class="size-4" /></TipButton>
+      <TipButton label="Split at playhead" :tip="canSplit ? 'Split at playhead (S)' : inFade ? 'Cannot split inside a fade' : 'Move the playhead over the clip to split'" :disabled="!canSplit" @click="split"><Scissors class="size-4" /></TipButton>
       <TipButton label="Duplicate clip" :tip="full ? `Up to ${MAX_CLIPS} clips` : 'Duplicate (Ctrl+D)'" :disabled="full" @click="dup"><Copy class="size-4" /></TipButton>
       <TipButton label="Delete clip" tip="Delete (Del)" @click="removeClip(clip.id)"><Trash2 class="size-4" /></TipButton>
     </span>

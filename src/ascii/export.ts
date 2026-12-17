@@ -28,6 +28,30 @@ export function downloadBlob(blob: Blob, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }
 
+const SHARE_MIME: Record<string, string> = { png: 'image/png', gif: 'image/gif', mp4: 'video/mp4', webm: 'video/webm' }
+
+/** The blob as a File whose name and MIME type follow the extension (the share sheet needs both). */
+export function fileOf(blob: Blob, name: string): File {
+  return new File([blob], name, { type: SHARE_MIME[name.split('.').pop() ?? ''] ?? blob.type })
+}
+
+export function canShareFile(file: File): boolean {
+  try {
+    return typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })
+  } catch {
+    return false
+  }
+}
+
+/** Opens the system share sheet. Closing it is not an error. */
+export async function shareFile(file: File): Promise<void> {
+  try {
+    await navigator.share({ files: [file], title: file.name })
+  } catch (e) {
+    if (!(e instanceof DOMException && e.name === 'AbortError')) throw e
+  }
+}
+
 /** File name without extension for a saved export: "ascii-" and a random six-digit number. */
 export function baseName(): string {
   return `ascii-${String(Math.floor(Math.random() * 1e6)).padStart(6, '0')}`

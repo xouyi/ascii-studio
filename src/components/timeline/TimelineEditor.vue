@@ -6,6 +6,8 @@ import { MIN_TRIM } from '../../ascii/edit'
 import { hasFiles } from '../../ascii/mediaFiles'
 import { MAX_CLIPS, MIN_CLIP_DURATION, originalWindow } from '../../ascii/audio/types'
 import { pcmDuration } from '../../ascii/audio'
+import { checkAudioFile } from '../../ascii/audio/decode'
+import { splitClip as splitClipSpec } from '../../ascii/audio/clips'
 import { MAX_REGIONS, moveRegion, type RegionKind } from '../../ascii/regions'
 import {
   addClipFromFile, addRegion, audioSpec, busy, clearLoopRange, clearRegionSelection, clipAudioLength, duplicateClip, duplicateRegion, editingFxRegion, editingLookRegion, editingTextRegion, effectiveRegionEnd, hasAudio, loopRange, originalPcm, previewMuted,
@@ -360,8 +362,7 @@ function onPickClips(e: Event) {
 // ------------------------------------------------------------ adding audio
 const picker = ref<HTMLInputElement | null>(null)
 const full = computed(() => clips.value.length >= MAX_CLIPS)
-const AUDIO_EXT = /\.(mp3|wav|ogg|oga|opus|m4a|aac|flac|webm|weba|mp4|m4v|mov|mkv|avi)$/i
-const looksLikeMedia = (f: File) => f.type.startsWith('audio/') || f.type.startsWith('video/') || AUDIO_EXT.test(f.name)
+const looksLikeMedia = (f: File) => checkAudioFile(f) === null
 async function addFiles(files: File[]) {
   for (const f of files) {
     if (full.value) break
@@ -547,7 +548,7 @@ function muteAudio(ids: string[]) {
 const menuIds = (id: string) => (audioGroup.value.includes(id) ? audioGroup.value : [id])
 const canSplitAudio = (ids: string[]) => {
   const t = transport.time.value
-  return clips.value.length < MAX_CLIPS && clips.value.some((c) => ids.includes(c.id) && t >= c.start + MIN_CLIP_DURATION && t <= c.start + c.duration - MIN_CLIP_DURATION)
+  return clips.value.length < MAX_CLIPS && clips.value.some((c) => ids.includes(c.id) && t >= c.start + MIN_CLIP_DURATION && t <= c.start + c.duration - MIN_CLIP_DURATION && splitClipSpec(c, t, 'x') !== null)
 }
 const allMutedAudio = (ids: string[]) => clips.value.filter((c) => ids.includes(c.id)).every((c) => c.muted)
 

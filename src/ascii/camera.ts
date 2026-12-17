@@ -1,11 +1,13 @@
-// Camera frame source: the webcam as a live feed. The stream stays in this page; it is never
+// Camera frame source: the webcam (or a shared screen) as a live feed. The stream stays in this page; it is never
 // recorded, stored or sent anywhere.
 
 import type { FrameSource } from './source'
 
+export type LiveKind = 'camera' | 'screen'
+
 class CameraSource implements FrameSource {
   readonly kind = 'video' as const
-  readonly name = 'camera'
+  readonly name: string
   readonly isAnimated = true
   readonly duration = 0
   readonly live = true
@@ -23,7 +25,8 @@ class CameraSource implements FrameSource {
   private hasRvfc: boolean
   private ended = false
 
-  constructor(readonly video: HTMLVideoElement, private stream: MediaStream) {
+  constructor(readonly video: HTMLVideoElement, private stream: MediaStream, private liveKind: LiveKind) {
+    this.name = liveKind === 'screen' ? 'Screen' : 'camera'
     this.width = video.videoWidth
     this.height = video.videoHeight
     this.hasRvfc = 'requestVideoFrameCallback' in video
@@ -49,7 +52,7 @@ class CameraSource implements FrameSource {
     if (this.ended || this.disposed) return
     if (this.stream.getTracks().some((t) => t.readyState === 'live')) return
     this.ended = true
-    this.notice = 'The camera was disconnected.'
+    this.notice = this.liveKind === 'screen' ? 'Screen sharing stopped.' : 'The camera was disconnected.'
     this.video.pause() // keeps the last frame, which can still be exported
     this.emit()
     this.onended?.()
@@ -85,12 +88,14 @@ class CameraSource implements FrameSource {
   async seek() {}
   async playOnce() {}
 
-  /** Draws the current frame mirrored horizontally (selfie view). */
+  /** Draws the current frame, mirrored horizontally for the camera (selfie view). */
   draw(ctx: CanvasRenderingContext2D, dw: number, dh: number) {
     if (this.video.readyState < 2) return
     ctx.save()
-    ctx.translate(dw, 0)
-    ctx.scale(-1, 1)
+    if (this.liveKind === 'camera') {
+      ctx.translate(dw, 0)
+      ctx.scale(-1, 1)
+    }
     ctx.drawImage(this.video, 0, 0, dw, dh)
     ctx.restore()
   }
@@ -119,18 +124,19 @@ class CameraSource implements FrameSource {
 }
 
 /**
- * Starts the camera. Rejects with the browser's DOMException (NotAllowedError, NotFoundError, ...)
+ * Starts the camera, or the screen share picker. Rejects with the browser's DOMException (NotAllowedError, NotFoundError, ...)
  * or an Error named 'SecurityError' when the page is not a secure context. Any stream is stopped
  * when creation fails.
  */
-export async function createCameraSource(): Promise<FrameSource> {
-  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
-    throw new DOMException('Camera access needs a secure context.', 'SecurityError')
+export async function createCameraSource(kind: LiveKind = 'camera'): Promise<FrameSource> {
+  const md = navigator.mediaDevices
+  if (!window.isSecureContext || !(kind === 'screen' ? md?.getDisplayMedia : md?.getUserMedia)) {
+    throw new DOMException('Capture needs a secure context.', 'SecurityError')
   }
-  const stream = await navigator.mediaDevices.getUserMedia({
-    video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' },
-    audio: false,
-  })
+  const stream =
+    kind === 'screen'
+      ? await md.getDisplayMedia({ video: true, audio: false })
+      : await md.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' }, audio: false })
   const video = document.createElement('video')
   try {
     video.muted = true
@@ -147,7 +153,7 @@ export async function createCameraSource(): Promise<FrameSource> {
     })
     await video.play()
     if (!video.videoWidth || !video.videoHeight) throw new DOMException('The camera gave no picture.', 'NotReadableError')
-    return new CameraSource(video, stream)
+    return new CameraSource(video, stream, kind)
   } catch (e) {
     for (const t of stream.getTracks()) t.stop()
     video.srcObject = null

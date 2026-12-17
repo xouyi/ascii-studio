@@ -4,6 +4,7 @@
 
 import { buildOptions, AsciiPipeline } from './pipeline'
 import { layoutFor, maxScaleFor } from './render'
+import { ensureFont, fontNeedsLoad } from './fonts'
 import type { Settings } from './settings'
 import type { FrameSource } from './source'
 import type { PreviewJob, PreviewReply } from './preview.worker'
@@ -92,6 +93,8 @@ export class PreviewRenderer {
       this.dirty = true
       return false
     }
+    // A user font is measured only once loaded (getFont uses the default until then): load it, then draw again.
+    if (fontNeedsLoad(s.fontId)) ensureFont(s.fontId).then(() => this.onIdle(), () => this.onIdle())
     const o = buildOptions(s, source)
     const frame = this.pipeline.converter.convert(source, o.convert)
     const nat = layoutFor(frame, o.render, 1)

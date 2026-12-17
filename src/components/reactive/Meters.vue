@@ -4,7 +4,7 @@ import { ElfSpinner } from '@xouyi/elfui'
 import { envelopeAt } from '../../ascii/audio/analysis'
 import { BAND_LABELS } from '../../ascii/audio/reactive'
 import { BANDS } from '../../ascii/audio/types'
-import { envelopes, hasAudio, shapedEnvelopes, timelineDuration, transport } from '../../composables/useAudioTimeline'
+import { envelopes, hasAudio, liveMic, shapedEnvelopes, timelineDuration, transport } from '../../composables/useAudioTimeline'
 import { meterPercent, windowPeak } from './logic'
 
 // transport.time only ticks a few times a second: between ticks the time is extrapolated (at most 0.5 s) by a
@@ -46,6 +46,7 @@ watch(
 onBeforeUnmount(stop)
 
 const status = computed(() => {
+  if (liveMic.value === 'on') return ''
   if (timelineDuration.value <= 0) return 'No timeline for this source'
   if (!hasAudio.value) return 'No sound in this project'
   if (!envelopes.value) return 'Analysing'

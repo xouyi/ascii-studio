@@ -6,14 +6,14 @@ import {
   ElfButton, ElfDropdownMenu, ElfDropdownMenuContent, ElfDropdownMenuItem, ElfDropdownMenuLabel, ElfDropdownMenuSeparator, ElfDropdownMenuTrigger, ElfProgress, ElfTooltip,
   ElfTooltipContent, ElfTooltipTrigger,
 } from '@xouyi/elfui'
-import { ChevronDown, Copy, Download, Film, Image as ImageIcon, SlidersHorizontal, X } from '@lucide/vue'
+import { ChevronDown, Copy, Download, Film, Image as ImageIcon, Share2, SlidersHorizontal, X } from '@lucide/vue'
 import { canCopyImage, canExportVideo } from '../ascii/export'
 import { presetName } from '../ascii/frames'
 import { quickExportKind } from '../ascii/quickExportPlan'
 import type { Settings } from '../ascii/settings'
 import type { FrameSource } from '../ascii/source'
 import { hasAudio, timelineDuration } from '../composables/useAudioTimeline'
-import { busy, cancelExport, copyPicture, downloadPng, includeAudio, progress, remainingText, saveGifNow, saveVideoNow } from '../composables/useExport'
+import { busy, cancelExport, copyPicture, downloadPng, canShare, includeAudio, progress, remainingText, saveGifNow, saveVideoNow, shareNow } from '../composables/useExport'
 import { activePreset } from '../composables/useFrame'
 import { showSettingsTab } from '../composables/useSettingsTab'
 
@@ -93,6 +93,10 @@ function primary() {
           <ElfDropdownMenuItem v-if="canCopy" @select="copyPicture(source, settings)">
             <Copy class="size-4" aria-hidden="true" />
             Copy image
+          </ElfDropdownMenuItem>
+          <ElfDropdownMenuItem v-if="canShare" @select="shareNow(source, settings)">
+            <Share2 class="size-4" aria-hidden="true" />
+            Share
           </ElfDropdownMenuItem>
           <ElfDropdownMenuSeparator />
           <ElfDropdownMenuItem @select="showSettingsTab('export')">

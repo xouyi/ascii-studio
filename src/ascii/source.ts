@@ -604,11 +604,13 @@ class VideoSource implements FrameSource {
       if (Math.abs(v.currentTime - target) < 1e-3 && v.readyState >= 2) return resolve()
       const done = () => {
         v.removeEventListener('seeked', done)
+        v.removeEventListener('error', done)
         this.pendingSeeks.delete(done)
         resolve()
       }
       this.pendingSeeks.add(done)
       v.addEventListener('seeked', done)
+      v.addEventListener('error', done)
       v.currentTime = target
     })
   }
@@ -747,7 +749,13 @@ class VideoSource implements FrameSource {
         new Promise<void>((resolve) => {
           const target = Math.min(Math.max(0, t), duration)
           if (Math.abs(v.currentTime - target) < 1e-3 && v.readyState >= 2) return resolve()
-          v.addEventListener('seeked', () => resolve(), { once: true })
+          const done = () => {
+            v.removeEventListener('seeked', done)
+            v.removeEventListener('error', done)
+            resolve()
+          }
+          v.addEventListener('seeked', done)
+          v.addEventListener('error', done)
           v.currentTime = target
         }),
       draw: (ctx, dw, dh) => {
@@ -874,11 +882,13 @@ async function decodeWithImageDecoder(file: File, buf: ArrayBuffer, type: string
 
 /** Pure JS GIF decode with correct disposal handling (gifuct-js + canvas compositing). */
 async function decodeWithGifuct(file: File, buf: ArrayBuffer): Promise<GifSource | null> {
-  const { parseGIF, decompressFrames } = await import('gifuct-js')
+  const { parseGIF, decompressFrame } = await import('gifuct-js')
   const gif = parseGIF(buf)
-  const raw = decompressFrames(gif, true)
-  if (raw.length < 2) return null
-  const total = Math.min(raw.length, MAX_GIF_FRAMES)
+  // Only the frames that are used get an RGBA patch (extension blocks have no image).
+  const images = gif.frames.filter((f) => 'image' in f && f.image)
+  if (images.length < 2) return null
+  const total = Math.min(images.length, MAX_GIF_FRAMES)
+  const raw = images.slice(0, total).map((f) => decompressFrame(f as Parameters<typeof decompressFrame>[0], gif.gct, true))
   const gw = gif.lsd.width
   const gh = gif.lsd.height
   let [w, h] = fit(gw, gh, MAX_ANIM_SIDE)
@@ -916,7 +926,7 @@ async function decodeWithGifuct(file: File, buf: ArrayBuffer): Promise<GifSource
     prev = f
     if (i % 20 === 19) await new Promise((r) => setTimeout(r))
   }
-  const notice = raw.length > total ? `The GIF has ${raw.length} frames; the first ${total} are used.` : undefined
+  const notice = images.length > total ? `The GIF has ${images.length} frames; the first ${total} are used.` : undefined
   return new GifSource(file.name, w, h, frames, delays, notice)
 }
 

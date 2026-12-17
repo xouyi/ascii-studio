@@ -12,6 +12,7 @@ import {
 } from '../ascii/regions'
 import type { TextFields } from '../ascii/textStyle'
 import { sanitizeSettings } from '../ascii/settings'
+import { LIVE_FX_KEY, createLiveAnalyser, createLiveShaper, liveEnvelopes, parseLiveFx, type LiveAnalyser } from '../ascii/audio/live'
 import { MIN_LOOP } from '../ascii/loopRange'
 import { cleanName } from '../ascii/userPresets'
 import { matchingPreset } from '../components/reactive/logic'
@@ -168,8 +169,71 @@ export function currentMix(): Pcm | null {
   return pcm
 }
 
+// ---- Live Audio FX (VJ mode): the microphone drives `liveFx` instead of the precomputed envelopes. Preview only, see previewSettings.
+export type LiveMic = 'off' | 'starting' | 'on'
+export const liveMic = ref<LiveMic>('off')
+/** The one Audio FX settings object of Live mode; saved in localStorage. */
+export const liveFx = reactive<FxSettings>(parseLiveFx(readLiveFx()))
+function readLiveFx(): string | null {
+  try {
+    return localStorage.getItem(LIVE_FX_KEY)
+  } catch {
+    return null
+  }
+}
+// Reads liveFx, writes only localStorage.
+watch(liveFx, () => {
+  try {
+    localStorage.setItem(LIVE_FX_KEY, JSON.stringify(liveFx))
+  } catch {
+    /* storage may be unavailable */
+  }
+}, { deep: true })
+/** The latest shaped live values (one-value envelopes), replaced every animation frame while the microphone is on. */
+const liveFrame = shallowRef<Envelopes | null>(null)
+const liveOn = () => liveMic.value === 'on'
+let liveAnalyser: LiveAnalyser | null = null
+let liveRaf = 0
+
+/** Starts the microphone. False (and off again) when it is not available or was stopped meanwhile; no-op unless off. */
+export async function startLiveMic(): Promise<boolean> {
+  if (liveMic.value !== 'off') return liveOn()
+  liveMic.value = 'starting'
+  const a = createLiveAnalyser()
+  liveAnalyser = a
+  try {
+    await a.start(stopLiveMic)
+  } catch {
+    if (liveAnalyser === a) stopLiveMic()
+    return false
+  }
+  if (liveAnalyser !== a) return false // switched off while the permission prompt was open
+  const shape = createLiveShaper()
+  let last = 0
+  const tick = (ms: number) => {
+    liveRaf = requestAnimationFrame(tick) // the one loop: it ends in stopLiveMic
+    const dt = last ? Math.min(0.1, (ms - last) / 1000) : 1 / 60
+    last = ms
+    liveFrame.value = liveEnvelopes(shape(a.read(ms / 1000), liveFx, dt))
+  }
+  liveMic.value = 'on'
+  liveRaf = requestAnimationFrame(tick)
+  return true
+}
+/** Releases the microphone and ends the loop. Safe at any time. */
+export function stopLiveMic(): void {
+  cancelAnimationFrame(liveRaf)
+  liveRaf = 0
+  liveAnalyser?.stop()
+  liveAnalyser = null
+  liveFrame.value = null
+  liveMic.value = 'off'
+}
+if (typeof window !== 'undefined') window.addEventListener('pagehide', stopLiveMic)
+
 /** `envelopes` with sensitivity and smoothing applied; what the modulator reads. */
 export const shapedEnvelopes = computed<Envelopes | null>(() => {
+  if (liveMic.value === 'on' && liveFrame.value) return liveFrame.value // a new object every frame: this is also what makes the preview redraw
   const env = envelopes.value
   const fx = activeFx.value
   return env ? shapeEnvelopes(env, { sensitivity: fx?.sensitivity ?? 50, smoothing: fx?.smoothing ?? 40 }) : null
@@ -260,7 +324,10 @@ const reducedMotion = typeof window !== 'undefined' && typeof window.matchMedia 
  * captureSettingsAt and are never softened.
  */
 export function previewSettings(settings: Settings, t: number): Settings {
-  const s = effectiveSettings(settings, t)
+  // Live mic on: look and text regions as usual, but liveFx with the live values IN PLACE OF the Audio FX regions.
+  const s = liveOn() && liveFrame.value
+    ? modulateLayers(resolveSettings(settings, audioSpec.lookRegions, [], audioSpec.textRegions, liveShaped, t, liveEnd()), [{ spec: liveFx, env: liveFrame.value, weight: 1 }], t)
+    : effectiveSettings(settings, t)
   return reducedMotion?.matches ? calmMotion(s) : s
 }
 
@@ -579,9 +646,9 @@ function fxRegionAt(t: number): FxRegion | null {
   }) ?? null
 }
 /** What the Audio FX tab edits: the selected FX region's `fx`, else the FX region under the playhead, else null (no Audio FX there). */
-export const activeFx: ComputedRef<FxSettings | null> = computed(() => (editingFxRegion.value ?? fxRegionAt(transport.time.value))?.fx ?? null)
+export const activeFx: ComputedRef<FxSettings | null> = computed(() => (liveOn() ? liveFx : (editingFxRegion.value ?? fxRegionAt(transport.time.value))?.fx ?? null))
 /** The Audio FX region `activeFx` belongs to (selected, else under the playhead), or null. Read by the side panel banner. */
-export const activeFxRegion: ComputedRef<FxRegion | null> = computed(() => editingFxRegion.value ?? fxRegionAt(transport.time.value))
+export const activeFxRegion: ComputedRef<FxRegion | null> = computed(() => (liveOn() ? null : (editingFxRegion.value ?? fxRegionAt(transport.time.value))))
 
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(toRaw(v))) as T
 /** Region end limit: the timeline's length (before a source is open, any time). */
@@ -832,15 +899,15 @@ export function applyFxTo(
   p: { rules: readonly Omit<ReactiveRule, 'id'>[]; sensitivity?: number; smoothing?: number; intensity?: number },
   name?: string,
 ): void {
-  const id = regionId ?? fxTargetForEdit()
+  const id = regionId ?? (liveOn() ? null : fxTargetForEdit())
   const region = id === null ? null : audioSpec.fxRegions.find((x) => x.id === id)
-  if (!region) return
-  const target: FxSettings = region.fx
+  if (!region && !(regionId === null && liveOn())) return
+  const target: FxSettings = region ? region.fx : liveFx
   target.rules.splice(0, target.rules.length, ...freshRules(p.rules))
   if (p.sensitivity !== undefined) target.sensitivity = clamp(p.sensitivity, 0, 100)
   if (p.smoothing !== undefined) target.smoothing = clamp(p.smoothing, 0, 100)
   if (p.intensity !== undefined) target.intensity = clamp(p.intensity, INTENSITY_MIN, INTENSITY_MAX)
-  if (name !== undefined) region.name = cleanName(name)
+  if (name !== undefined && region) region.name = cleanName(name)
 }
 
 // ---- one model: no global Audio FX. Old saves with the global switch on become Audio FX regions.
@@ -996,6 +1063,7 @@ export function setReactive(patch: Partial<Pick<FxSettings, 'intensity' | 'sensi
 
 /** The `fx` of the region fxTargetForEdit() picks or creates. */
 function fxForEdit(): FxSettings | null {
+  if (liveOn()) return liveFx
   const id = fxTargetForEdit()
   return id === null ? null : (audioSpec.fxRegions.find((r) => r.id === id)?.fx ?? null)
 }
