@@ -86,7 +86,8 @@ export function codeAt(spec: CodeSpec | null | undefined, t: number, end: number
     frame.build = { p: bp, steps: secs.map((s, i) => {
       // Lines before the first section (imports, constants) count toward it.
       const a = i === 0 ? 0 : at(s.line), b = i + 1 < secs.length ? at(secs[i + 1]!.line) : total
-      return { boxes: s.boxes, shape: s.shape, reveal: s.reveal, kind: s.kind, p: Math.min(1, Math.max(0, (typed - a) / Math.max(1, b - a))) }
+      // Plain copies: the spec is reactive in the app, and a proxy cannot be posted to the render workers.
+      return { boxes: s.boxes.map((k) => ({ x: k.x, y: k.y, w: k.w, h: k.h })), shape: s.shape, reveal: s.reveal, kind: s.kind, p: Math.min(1, Math.max(0, (typed - a) / Math.max(1, b - a))) }
     }) }
   }
   return frame

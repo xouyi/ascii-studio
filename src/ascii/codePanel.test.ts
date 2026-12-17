@@ -115,3 +115,12 @@ test('the picture is built by the end of the video even when the code is left un
   expect(fast.shown).toBe(5)
   expect(fast.build!.p).toBeCloseTo(0.5)
 })
+
+test('the frame can be posted to a worker even when the spec is a reactive proxy', () => {
+  const wrap = <T extends object>(o: T): T => new Proxy(o, {})
+  const box = wrap({ x: 10, y: 10, w: 20, h: 20 })
+  const section = wrap({ line: 0, boxes: wrap([box]), shape: 'rect' as const, reveal: 'rows' as const, kind: 'draw' as const })
+  const frame = codeAt(wrap({ ...spec, build: true, sections: wrap([section]) }), 1, 10)!
+  expect(() => structuredClone(frame)).not.toThrow()
+  expect(structuredClone(frame).build!.steps[0]!.boxes).toEqual([{ x: 10, y: 10, w: 20, h: 20 }])
+})
