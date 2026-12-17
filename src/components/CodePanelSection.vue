@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ElfButton, ElfCollapsible, ElfCollapsibleContent, ElfCollapsibleTrigger, ElfDropdownMenu, ElfDropdownMenuContent, ElfDropdownMenuItem, ElfDropdownMenuTrigger, ElfInput, ElfLabel, ElfSpinner, ElfTextarea } from '@xouyi/elfui'
 import { ChevronDown, ChevronRight } from '@lucide/vue'
 import { defaultCode, MAX_CODE_COLS, MAX_CODE_LINES, MAX_TYPING, TYPING_END } from '../ascii/codePanel'
-import type { AiProvider } from '../ascii/codeGen'
+import { MODEL_OPTIONS, type AiProvider } from '../ascii/codeGen'
 import { CODE_SAMPLES } from '../ascii/codeSamples'
 import type { FrameSource } from '../ascii/source'
 import { audioSpec, timelineDuration } from '../composables/useAudioTimeline'
@@ -34,6 +34,19 @@ const PROVIDERS = [{ value: 'anthropic', label: 'Claude' }, { value: 'openai', l
 const provider = computed({ get: () => aiConfig.value.provider, set: (v: string) => { aiConfig.value.provider = v as AiProvider } })
 // Key and model are stored per provider, so one provider's key is never shown or sent for the other
 const model = computed({ get: () => aiConfig.value.models[aiConfig.value.provider], set: (v: string) => { aiConfig.value.models[aiConfig.value.provider] = v } })
+// The model is picked from the provider's list; "Custom" shows a field to type any other name.
+const CUSTOM = 'custom'
+const listed = () => MODEL_OPTIONS[aiConfig.value.provider].some((o) => o.value === model.value)
+const customModel = ref(!listed())
+watch(provider, () => (customModel.value = !listed()))
+const modelOptions = computed(() => [...MODEL_OPTIONS[aiConfig.value.provider], { value: CUSTOM, label: 'Custom…' }])
+const modelChoice = computed({
+  get: () => (customModel.value ? CUSTOM : model.value),
+  set: (v: string) => {
+    customModel.value = v === CUSTOM
+    if (v !== CUSTOM) model.value = v
+  },
+})
 const apiKey = computed({ get: () => aiConfig.value.keys[aiConfig.value.provider], set: (v: string) => { aiConfig.value.keys[aiConfig.value.provider] = v } })
 const aiOpen = ref(false)
 
@@ -94,10 +107,8 @@ async function frame(): Promise<string> {
       <ElfCollapsibleContent>
         <div class="grid gap-3 pt-2">
           <SelectField v-model="provider" label="Provider" :options="PROVIDERS" />
-          <label class="grid gap-2">
-            <ElfLabel>Model</ElfLabel>
-            <ElfInput v-model="model" class="max-lg:h-10" maxlength="300" spellcheck="false" autocomplete="off" aria-label="Model" />
-          </label>
+          <SelectField v-model="modelChoice" label="Model" :options="modelOptions" />
+          <ElfInput v-if="customModel" v-model="model" class="max-lg:h-10" maxlength="300" spellcheck="false" autocomplete="off" aria-label="Model name" placeholder="Model name" />
           <label class="grid gap-2">
             <ElfLabel>API key</ElfLabel>
             <ElfInput v-model="apiKey" type="password" class="max-lg:h-10" maxlength="300" autocomplete="off" spellcheck="false" aria-label="API key" />

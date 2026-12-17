@@ -93,3 +93,11 @@ test('wasRefused reads each provider\'s refusal signal', () => {
   expect(wasRefused('openai', { choices: [{ message: { content: 'x', refusal: null } }] })).toBe(false)
   expect(wasRefused('openai', { stop_reason: 'refusal' })).toBe(false)
 })
+
+test('each provider offers its default model first, and no model twice', async () => {
+  const { DEFAULT_MODELS: d, MODEL_OPTIONS: o } = await import('./codeGen')
+  for (const p of ['anthropic', 'openai'] as const) {
+    expect(o[p][0]!.value).toBe(d[p])
+    expect(new Set(o[p].map((m) => m.value)).size).toBe(o[p].length)
+  }
+})

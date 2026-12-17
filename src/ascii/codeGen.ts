@@ -8,6 +8,21 @@ export interface AiRequest { provider: AiProvider; key: string; model: string }
 
 // Names confirmed 2026-12-17: Anthropic via the claude-api skill, OpenAI via developers.openai.com/api/docs/models
 export const DEFAULT_MODELS: Record<AiProvider, string> = { anthropic: 'claude-opus-5-5', openai: 'gpt-6.3-astra' }
+/** The models offered in the select, the default first. Names go stale, so the UI also lets a name be typed. */
+export const MODEL_OPTIONS: Record<AiProvider, { value: string; label: string }[]> = {
+  anthropic: [
+    { value: 'claude-opus-5-5', label: 'Claude Opus 5.5' },
+    { value: 'claude-fable-5-2', label: 'Claude Fable 5.2 (most capable)' },
+    { value: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 (faster)' },
+    { value: 'claude-haiku-5-5', label: 'Claude Haiku 5.5 (fastest, cheapest)' },
+  ],
+  openai: [
+    { value: 'gpt-6.3-astra', label: 'GPT-6.3 Astra' },
+    { value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol (everyday)' },
+    { value: 'gpt-6.1-terra', label: 'GPT-6.1 Terra (fast, visual)' },
+    { value: 'gpt-6-luna', label: 'GPT-6 Luna (most efficient)' },
+  ],
+}
 
 export const AI_STORAGE_KEY = 'ascii-studio:ai'
 const MAX_FIELD = 300
