@@ -25,7 +25,7 @@ watch(() => spec.value.on, (v) => {
 const hud = computed({ get: () => spec.value.hud, set: (v: boolean) => setCode({ hud: v }) })
 const theme = computed({ get: () => spec.value.theme, set: (v: string) => setCode({ theme: v }) })
 const THEMES = CODE_THEMES.map((t) => ({ value: t.id, label: t.label }))
-const build = computed({ get: () => spec.value.build, set: (v: boolean) => setCode({ build: v }) })
+const build = computed({ get: () => spec.value.buildMode !== 'off', set: (v: boolean) => setCode({ buildMode: v ? 'flow' : 'off' }) })
 const height = computed({ get: () => spec.value.height, set: (v: number) => setCode({ height: v }) })
 // Typing time: 0 means the code finishes with the video; a time of its own can be shorter (done early) or longer (left unfinished).
 const withVideo = computed({ get: () => spec.value.typing === 0, set: (v: boolean) => setCode({ typing: v ? 0 : Math.max(1, Math.round(timelineDuration.value * TYPING_END)) }) })

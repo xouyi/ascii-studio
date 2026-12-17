@@ -49,40 +49,51 @@ export function loadAiConfig(raw: string | null): AiConfig {
   } catch { return defaultAiConfig() }
 }
 
-export const CODE_PROMPT = [
-  'You see one frame of a picture that will be shown as ASCII art and "programmed" on screen: the picture is built object by object while a person types code, and each part of the code makes its own part of the picture appear.',
-  'Write TypeScript that reads like the creative-coding program that really draws THIS picture as ASCII.',
-  'First look at the picture and list its real, distinct things (for a night scene: sky, moon, hills, house, windows and light, trees, snow or ground, stars). Then return 7 to 12 sections, in the order a person would build the scene:',
-  '1. The background or sky first: one section whose box is the whole picture (0 0 100 100). Everything else is drawn on top of it, and the most specific (smallest) box owns a cell, so the background fills in around the other things.',
-  '2. Then the large shapes, back to front (far hills before near ground).',
-  '3. Then the main subject, then its parts (roof, door, windows).',
-  '4. Then small things and lights last (stars, snow, glows).',
+/** Percent between the grid lines the UI draws on the frame it sends with PARTS_PROMPT. */
+export const GRID_STEP = 10
+
+const CODE_RULES = [
+  'You see one frame of a picture that will be shown as ASCII art. Next to it a person types code on screen, so the code has to read like the real creative-coding program that draws THIS picture as ASCII.',
+  'Write TypeScript for it. First look at the picture and list its real, distinct things (for a night scene: sky, moon, hills, house, windows and light, trees, snow or ground, stars). Then return 6 to 10 named sections, in the order a person would build the scene: the background first, then the large shapes back to front, then the main subject, then its parts, then small things and lights last.',
   'Each section has:',
   '- "name": snake_case, the thing it draws.',
-  '- "boxes": 1 to 4 tight bounding boxes {"x", "y", "w", "h"} in percent of the picture (x and y are the top-left corner), around where that thing REALLY is. Tight, not generous. Give separate boxes for separate instances: a tree on the left and one on the right are two boxes of one "trees" section.',
-  '- "shape": "ellipse" for round things, otherwise "rect".',
-  '- "reveal": how it should appear. "rise" for things that grow from the ground (trees, buildings, hills, mountains), "radial" for round or glowing things (sun, moon, lamps, faces), "sweep" for flat wide things (ground, water, horizon), "scatter" for many small things (stars, snow, lights, texture), "rows" otherwise (top to bottom).',
-  '- "kind": "draw" (almost always), or "colour" only for a separate palette or lighting pass over an area.',
-  '- "code": 6 to 14 lines of TypeScript that read like the real code that draws THAT thing in ASCII: a function named after the thing; numeric constants taken from the picture and consistent with its box (its centre and size as fractions of the picture, e.g. const MOON = { x: 0.78, y: 0.16, r: 0.07 }); the characters or colour it would use (a ramp string, a hex colour that matches what is in the picture); a loop or a distance test that would plausibly produce that shape. At most 70 characters a line, two-space indent, a short comment where a person would write one.',
+  '- "code": 6 to 14 lines of TypeScript: a function named after the thing; numeric constants that plausibly describe it (position and size as fractions of the picture, estimated by eye, e.g. const MOON = { x: 0.78, y: 0.16, r: 0.07 }); the characters or the hex colour it would use (a ramp string, a hex colour that matches the picture); a loop or a distance test that would produce that shape. At most 70 characters a line, two-space indent, a short comment where a person would write one.',
   'The first section\'s code may start with two or three shared lines (grid size, a ramp, a put(x, y, ch) helper) that later sections call, so the whole thing reads as one program.',
   'All sections together are 70 to 100 lines. The code never runs; it has to read like real code and match the picture.',
+]
+
+export const CODE_PROMPT = [
+  ...CODE_RULES,
+  'Reply with only this JSON and nothing else: {"file": "<short_snake_case>.ts", "sections": [{"name": "...", "code": "..."}]}',
+].join('\n')
+
+export const PARTS_PROMPT = [
+  ...CODE_RULES,
+  `The picture has a thin grid drawn over it: a line every ${GRID_STEP} % with the percent written along the top and left edges. Use it to read positions exactly. Do not describe the grid in the code.`,
+  'Each section also has:',
+  '- "boxes": 1 to 4 tight bounding boxes {"x", "y", "w", "h"} in percent of the picture (x and y are the top-left corner), read from the grid, around where that thing REALLY is. Give separate boxes for separate instances: a tree on the left and one on the right are two boxes of one "trees" section. The FIRST section is the background and its box is the whole picture {"x": 0, "y": 0, "w": 100, "h": 100}; every other box must be tight around the thing, never the whole picture.',
+  '- "shape": "ellipse" for round things, otherwise "rect".',
+  '- "reveal": how it appears while built. "rise" for things that grow from the ground (trees, buildings, hills), "radial" for round or glowing things (sun, moon, lamps), "sweep" for flat wide things (ground, water, horizon), "scatter" for many small things (stars, snow, lights), "rows" otherwise.',
+  '- "kind": "draw" (almost always), or "colour" only for a separate lighting pass over an area.',
+  'The constants in each section\'s code must agree with that section\'s boxes.',
   'Reply with only this JSON and nothing else: {"file": "<short_snake_case>.ts", "sections": [{"name": "...", "boxes": [{"x": 0, "y": 0, "w": 100, "h": 100}], "shape": "rect", "reveal": "rows", "kind": "draw", "code": "..."}]}',
 ].join('\n')
 
 const DECLINED = 'The provider declined this picture.'
 
-export function buildRequest(cfg: AiRequest, jpegBase64: string): { url: string; init: RequestInit } {
+export function buildRequest(cfg: AiRequest, jpegBase64: string, parts = false): { url: string; init: RequestInit } {
+  const prompt = parts ? PARTS_PROMPT : CODE_PROMPT
   const common = { method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer' } as const
   if (cfg.provider === 'anthropic') {
     const body = { model: cfg.model, max_tokens: 16000, messages: [{ role: 'user', content: [
       { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: jpegBase64 } },
-      { type: 'text', text: CODE_PROMPT },
+      { type: 'text', text: prompt },
     ] }] }
     return { url: 'https://api.anthropic.com/v1/messages', init: { ...common, headers: { 'x-api-key': cfg.key, 'anthropic-version': '2026-10-21', 'content-type': 'application/json', 'anthropic-dangerous-direct-browser-access': 'true' }, body: JSON.stringify(body) } }
   }
   // No token limit: reasoning models count thinking against it and would cut the reply off
   const body = { model: cfg.model, messages: [{ role: 'user', content: [
-    { type: 'text', text: CODE_PROMPT },
+    { type: 'text', text: prompt },
     { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${jpegBase64}` } },
   ] }] }
   return { url: 'https://api.openai.com/v1/chat/completions', init: { ...common, headers: { Authorization: `Bearer ${cfg.key}`, 'content-type': 'application/json' }, body: JSON.stringify(body) } }
@@ -106,11 +117,12 @@ export function wasRefused(provider: AiProvider, json: unknown): boolean {
   return typeof r === 'string' && r.length > 0
 }
 
-export interface GeneratedCode { file: string; code: string; sections: CodeSection[] }
+export interface Generated { file: string; code: string; sections: CodeSection[] }
 
 const isBox = (b: any): b is Box => !!b && ['x', 'y', 'w', 'h'].every((k) => typeof b[k] === 'number' && Number.isFinite(b[k]))
 
-export function parseCode(text: string): GeneratedCode | null {
+/** Sections come back only when the reply gave them boxes (the code-only reply therefore has none). */
+export function parseCode(text: string): Generated | null {
   const a = text.indexOf('{'), b = text.lastIndexOf('}')
   if (a < 0 || b <= a) return null
   try {
@@ -124,9 +136,13 @@ export function parseCode(text: string): GeneratedCode | null {
       if (typeof s?.code !== 'string' || !s.code.trim()) continue
       const code = s.code.replace(/\s+$/, '')
       const boxes = (Array.isArray(s.boxes) ? s.boxes : [s]).slice(0, MAX_BOXES).filter(isBox).map(({ x, y, w, h }: Box) => ({ x, y, w, h }))
-      if (!boxes.length) boxes.push({ x: 0, y: 0, w: 100, h: 100 })
-      const shape = s.shape === 'ellipse' ? 'ellipse' : 'rect'
-      sections.push({ line, boxes, shape, reveal: REVEALS.includes(s.reveal) ? s.reveal : shape === 'ellipse' ? 'radial' : 'rows', kind: s.kind === 'colour' ? 'colour' : 'draw' })
+      // A section that is not the first and whose only box is most of the picture was not localised: it would swallow everything.
+      const swallows = parts.length > 0 && boxes.length === 1 && boxes[0]!.w * boxes[0]!.h > 7000
+      if (boxes.length && !swallows) {
+        const shape = s.shape === 'ellipse' ? 'ellipse' : 'rect'
+        const name = (typeof s.name === 'string' ? s.name : '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 24) || `part_${parts.length + 1}`
+        sections.push({ name, on: true, line, boxes, shape, reveal: REVEALS.includes(s.reveal) ? s.reveal : shape === 'ellipse' ? 'radial' : 'rows', kind: s.kind === 'colour' ? 'colour' : 'draw' })
+      }
       parts.push(code)
       line += code.split('\n').length + 1
     }
@@ -141,8 +157,8 @@ export function errorText(status: number): string {
   return 'The provider had an error. Try again.'
 }
 
-export async function generateCode(cfg: AiRequest, jpegBase64: string, signal?: AbortSignal): Promise<GeneratedCode> {
-  const { url, init } = buildRequest(cfg, jpegBase64)
+export async function generateCode(cfg: AiRequest, jpegBase64: string, opts: { parts: boolean }, signal?: AbortSignal): Promise<Generated> {
+  const { url, init } = buildRequest(cfg, jpegBase64, opts.parts)
   let res: Response
   try { res = await fetch(url, { ...init, signal }) } catch (e) {
     if ((e as Error)?.name === 'AbortError') throw e

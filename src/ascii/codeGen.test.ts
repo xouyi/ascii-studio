@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { buildRequest, errorText, parseCode, readReply } from './codeGen'
+import { CODE_PROMPT, GRID_STEP, PARTS_PROMPT, buildRequest, errorText, parseCode, readReply } from './codeGen'
 
 test('parseCode reads plain JSON, fenced JSON and JSON inside prose', () => {
   const want = { file: 'rt_tree.ts', code: 'const a = 1', sections: [] }
@@ -13,22 +13,48 @@ test('parseCode rejects what it cannot use', () => {
   expect(parseCode('{"file":"a.ts","code":"   "}')).toBeNull()
   expect(parseCode('{"file":"a.ts","code":"cut off')).toBeNull()
 })
+test('parseCode: the code-only reply joins the code and has no sections', () => {
+  const out = parseCode('{"file":"sun.ts","sections":[{"name":"sky","code":"const a = 1\\n"},{"name":"moon","code":"const b = 2"}]}')!
+  expect(out.code).toBe('const a = 1\n\nconst b = 2')
+  expect(out.sections).toEqual([])
+})
 test('parseCode joins sections, carries boxes and reveal, and gives each its line', () => {
   const reply = JSON.stringify({ file: 'sun.ts', sections: [
-    { name: 'sky', boxes: [{ x: 0, y: 0, w: 100, h: 60 }], shape: 'rect', reveal: 'sweep', kind: 'draw', code: 'const a = 1\nconst b = 2\n' },
+    { name: 'sky', boxes: [{ x: 0, y: 0, w: 100, h: 100 }], shape: 'rect', reveal: 'sweep', kind: 'draw', code: 'const a = 1\nconst b = 2\n' },
     { name: 'junk', boxes: [], code: '  ' },
     { name: 'trees', boxes: [{ x: 5, y: 40, w: 10, h: 40 }, { x: 80, y: 42, w: 12, h: 38 }, { x: 'a' }, 3, { x: 1, y: 1, w: 1, h: 1 }, { x: 2, y: 2, w: 1, h: 1 }], shape: 'rect', reveal: 'rise', kind: 'colour', code: 'const c = 3' },
-    { name: 'odd', boxes: 'no', x: 'a', y: 5, w: 1, h: 1, shape: 'ellipse', reveal: 'zoom', kind: 'x', code: 'let d' },
+    { name: 'odd name \u0000 that is far too long', boxes: 'no', x: 'a', y: 5, w: 1, h: 1, shape: 'ellipse', reveal: 'zoom', kind: 'x', code: 'let d' },
     { name: 'old', x: 10, y: 20, w: 30, h: 40, code: 'let e' },
+    { name: 'no_box', code: 'let f' },
   ] })
   const out = parseCode(`ok ${reply}`)!
-  expect(out.code).toBe('const a = 1\nconst b = 2\n\nconst c = 3\n\nlet d\n\nlet e')
-  expect(out.sections.map((s) => s.line)).toEqual([0, 3, 5, 7])
-  expect(out.sections[0]).toEqual({ line: 0, boxes: [{ x: 0, y: 0, w: 100, h: 60 }], shape: 'rect', reveal: 'sweep', kind: 'draw' })
-  expect(out.sections[1]).toEqual({ line: 3, boxes: [{ x: 5, y: 40, w: 10, h: 40 }, { x: 80, y: 42, w: 12, h: 38 }], shape: 'rect', reveal: 'rise', kind: 'colour' })
-  expect(out.sections[2]).toEqual({ line: 5, boxes: [{ x: 0, y: 0, w: 100, h: 100 }], shape: 'ellipse', reveal: 'radial', kind: 'draw' })
-  expect(out.sections[3]).toEqual({ line: 7, boxes: [{ x: 10, y: 20, w: 30, h: 40 }], shape: 'rect', reveal: 'rows', kind: 'draw' })
+  expect(out.code).toBe('const a = 1\nconst b = 2\n\nconst c = 3\n\nlet d\n\nlet e\n\nlet f')
+  expect(out.sections.map((s) => s.line)).toEqual([0, 3, 7])
+  expect(out.sections[0]).toEqual({ name: 'sky', on: true, line: 0, boxes: [{ x: 0, y: 0, w: 100, h: 100 }], shape: 'rect', reveal: 'sweep', kind: 'draw' })
+  expect(out.sections[1]).toEqual({ name: 'trees', on: true, line: 3, boxes: [{ x: 5, y: 40, w: 10, h: 40 }, { x: 80, y: 42, w: 12, h: 38 }], shape: 'rect', reveal: 'rise', kind: 'colour' })
+  expect(out.sections[2]).toEqual({ name: 'old', on: true, line: 7, boxes: [{ x: 10, y: 20, w: 30, h: 40 }], shape: 'rect', reveal: 'rows', kind: 'draw' })
   expect(out.code.split('\n')[out.sections[1]!.line]).toBe('const c = 3')
+})
+test('parseCode: a later section whose only box is most of the picture loses its part, not its code', () => {
+  const out = parseCode(JSON.stringify({ file: 'a.ts', sections: [
+    { name: 'sky', boxes: [{ x: 0, y: 0, w: 100, h: 100 }], code: 'a' },
+    { name: 'vague', boxes: [{ x: 5, y: 5, w: 90, h: 90 }], code: 'b' },
+    { name: 'wide', boxes: [{ x: 5, y: 5, w: 90, h: 90 }, { x: 0, y: 0, w: 5, h: 5 }], code: 'c' },
+    { name: 'house', boxes: [{ x: 30, y: 40, w: 20, h: 30 }], code: 'd' },
+  ] }))!
+  expect(out.code).toBe('a\n\nb\n\nc\n\nd')
+  expect(out.sections.map((s) => s.name)).toEqual(['sky', 'wide', 'house'])
+  expect(out.sections[2]!.line).toBe(6)
+})
+test('both prompts name their JSON shape; the grid prompt names the grid step', () => {
+  expect(CODE_PROMPT).toContain('"sections"')
+  expect(CODE_PROMPT).not.toContain('"boxes"')
+  expect(PARTS_PROMPT).toContain('"boxes"')
+  expect(PARTS_PROMPT).toContain('"reveal"')
+  expect(PARTS_PROMPT).toContain(`every ${GRID_STEP} %`)
+  expect(GRID_STEP).toBe(10)
+  expect(String(buildRequest({ provider: 'openai', key: 'k', model: 'm' }, 'A', true).init.body)).toContain('thin grid')
+  expect(String(buildRequest({ provider: 'anthropic', key: 'k', model: 'm' }, 'A').init.body)).not.toContain('thin grid')
 })
 test('parseCode needs usable code in at least one section', () => {
   expect(parseCode('{"file":"a.ts","sections":[{"x":1,"code":""},5,null]}')).toBeNull()

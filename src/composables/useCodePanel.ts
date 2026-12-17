@@ -27,9 +27,10 @@ export async function generate(frame: () => Promise<string>): Promise<void> {
   const epoch = resetCount()
   const mine = (abort = new AbortController())
   try {
-    const out = await generateCode({ provider, key, model: aiConfig.value.models[provider] }, await frame(), mine.signal)
+    // reworked by the UI pass
+    const out = await generateCode({ provider, key, model: aiConfig.value.models[provider] }, await frame(), { parts: false }, mine.signal)
     if (epoch !== resetCount()) return // another project was opened meanwhile
-    setCode({ file: out.file, code: out.code, sections: out.sections, on: true })
+    setCode({ file: out.file, code: out.code, sections: out.sections, on: true, ai: { file: out.file, code: out.code, sections: out.sections, model: aiConfig.value.models[provider], at: Date.now() } })
     toast.success('Code written.')
   } catch (e) {
     if ((e as Error)?.name !== 'AbortError') toast.error(e instanceof Error ? e.message : 'Could not write the code.')

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { TYPING_END, codeAt, defaultCode, sanitizeCode, tokenize, visibleLines } from './codePanel'
+import { TYPING_END, codeAt, defaultCode, hasParts, isAiCode, sanitizeCode, tokenize, visibleLines } from './codePanel'
 
 const spec = { ...defaultCode(), on: true, code: 'ab\ncd' } // 5 characters with the newline
 
@@ -52,20 +52,23 @@ test('tokenize colours keywords, numbers, strings, comments and calls', () => {
 
 test('sections are validated and sorted', () => {
   const box = { x: 0, y: 0, w: 50, h: 50 }
-  const sec = (o: object) => ({ line: 0, boxes: [box], shape: 'rect', reveal: 'rise', kind: 'draw', ...o })
+  const sec = (o: object) => ({ name: 'p', line: 0, boxes: [box], shape: 'rect', reveal: 'rise', kind: 'draw', ...o })
   const raw = { on: true, code: 'a\nb\nc', sections: [sec({ line: 2, boxes: [{ ...box, x: 90 }], shape: 'blob', reveal: '?', kind: '?' }), sec({ line: 0 }), sec({ line: 0, reveal: 'sweep' }), sec({ line: 99, boxes: [{ ...box, w: NaN }] }), 7] }
   const s = sanitizeCode(raw)!
-  expect(s.build).toBe(true)
+  expect(s.buildMode).toBe('flow') // sections or not, the old default is the flow
   expect(s.sections.map((x) => x.line)).toEqual([0, 2])
   expect(s.sections[0]!.reveal).toBe('rise')
   expect(s.sections[1]).toMatchObject({ boxes: [{ x: 90, w: 10 }], shape: 'rect', reveal: 'rows', kind: 'draw' })
-  expect(sanitizeCode({ ...raw, build: false })!.build).toBe(false)
+  expect(sanitizeCode({ ...raw, build: false })!.buildMode).toBe('off')
+  expect(sanitizeCode({ ...raw, build: true })!.buildMode).toBe('flow')
+  expect(sanitizeCode({ ...raw, buildMode: 'parts' })!.buildMode).toBe('parts')
+  expect(sanitizeCode({ ...raw, buildMode: 'x', build: false })!.buildMode).toBe('flow')
   expect(sanitizeCode({ sections: Array.from({ length: 20 }, (_, i) => sec({ line: i })), code: '\n'.repeat(30) })!.sections.length).toBe(12)
 })
 
 test('old saved sections (x, y, w, h on the section) become one box; no usable box means the whole picture; at most 4 boxes', () => {
   const s = sanitizeCode({ code: 'a\nb', sections: [{ line: 0, x: 10, y: 20, w: 30, h: 40, shape: 'ellipse', kind: 'draw' }, { line: 1, boxes: [null, 'x'], kind: 'draw' }] })!.sections
-  expect(s[0]).toEqual({ line: 0, boxes: [{ x: 10, y: 20, w: 30, h: 40 }], shape: 'ellipse', reveal: 'radial', kind: 'draw' })
+  expect(s[0]).toEqual({ name: 'part_1', on: true, line: 0, boxes: [{ x: 10, y: 20, w: 30, h: 40 }], shape: 'ellipse', reveal: 'radial', kind: 'draw' })
   expect(s[1]!.boxes).toEqual([{ x: 0, y: 0, w: 100, h: 100 }])
   const many = Array.from({ length: 7 }, (_, i) => ({ x: i, y: 0, w: 5, h: 5 }))
   expect(sanitizeCode({ code: 'a', sections: [{ line: 0, boxes: many }] })!.sections[0]!.boxes.length).toBe(4)
@@ -78,20 +81,20 @@ test('theme: a known id or the default', () => {
   expect(codeAt({ ...spec, theme: 'dracula' }, 1, 10)!.theme).toBe('dracula')
 })
 
-const sq = (line: number, kind: 'draw' | 'colour' = 'draw') => ({ line, boxes: [{ x: 0, y: 0, w: 10, h: 10 }], shape: 'rect' as const, reveal: 'rows' as const, kind })
+const sq = (line: number, kind: 'draw' | 'colour' = 'draw') => ({ name: 'p', on: true, line, boxes: [{ x: 0, y: 0, w: 10, h: 10 }], shape: 'rect' as const, reveal: 'rows' as const, kind })
 
 test('codeAt gives each section its own typing progress', () => {
-  const spec = { ...defaultCode(), on: true, code: 'abcd\nefgh', sections: [sq(0), sq(1, 'colour')] }
+  const spec = { ...defaultCode(), on: true, code: 'abcd\nefgh', buildMode: 'parts' as const, sections: [sq(0), sq(1, 'colour')] }
   const f = codeAt(spec, 0.46, 1)!
   expect(f.shown).toBe(5)
   expect(f.build!.steps.map((s) => s.p)).toEqual([1, 0])
   expect(f.build!.p).toBeCloseTo(0.5)
-  expect(codeAt({ ...spec, build: false }, 0.5, 1)!.build).toBeUndefined()
+  expect(codeAt({ ...spec, buildMode: 'off' }, 0.5, 1)!.build).toBeUndefined()
   expect(codeAt({ ...spec, code: '  ' }, 0.5, 1)!.build).toBeUndefined()
 })
 
 test('the first section starts at progress 0 (lines before it count) and the last ends at 1', () => {
-  const spec = { ...defaultCode(), on: true, code: 'import a\nconst b\ndraw1\ndraw2', sections: [sq(2), sq(3)] }
+  const spec = { ...defaultCode(), on: true, code: 'import a\nconst b\ndraw1\ndraw2', buildMode: 'parts' as const, sections: [sq(2), sq(3)] }
   const at = (t: number) => codeAt(spec, t, 1)!.build!.steps.map((s) => s.p)
   expect(at(0)).toEqual([0, 0])
   expect(at(0.1)[0]).toBeGreaterThan(0) // imports are not dead time
@@ -119,8 +122,35 @@ test('the picture is built by the end of the video even when the code is left un
 test('the frame can be posted to a worker even when the spec is a reactive proxy', () => {
   const wrap = <T extends object>(o: T): T => new Proxy(o, {})
   const box = wrap({ x: 10, y: 10, w: 20, h: 20 })
-  const section = wrap({ line: 0, boxes: wrap([box]), shape: 'rect' as const, reveal: 'rows' as const, kind: 'draw' as const })
-  const frame = codeAt(wrap({ ...spec, build: true, sections: wrap([section]) }), 1, 10)!
+  const section = wrap({ name: 'p', on: true, line: 0, boxes: wrap([box]), shape: 'rect' as const, reveal: 'rows' as const, kind: 'draw' as const })
+  const frame = codeAt(wrap({ ...spec, buildMode: 'parts' as const, sections: wrap([section]) }), 1, 10)!
   expect(() => structuredClone(frame)).not.toThrow()
   expect(structuredClone(frame).build!.steps[0]!.boxes).toEqual([{ x: 10, y: 10, w: 20, h: 20 }])
+})
+
+test('build modes: off has no build, flow has no steps, parts has the sections that are on; parts without parts is flow', () => {
+  const two = { ...defaultCode(), on: true, code: 'abcd\nefgh', sections: [sq(0), { ...sq(1), on: false }] }
+  expect(codeAt({ ...two, buildMode: 'off' }, 0.5, 1)!.build).toBeUndefined()
+  expect(codeAt({ ...two, buildMode: 'flow' }, 0.5, 1)!.build).toMatchObject({ mode: 'flow', steps: [] })
+  const parts = codeAt({ ...two, buildMode: 'parts' }, 0.5, 1)!.build!
+  expect(parts.mode).toBe('parts')
+  expect(parts.steps.length).toBe(1)
+  const none = { ...two, buildMode: 'parts' as const, sections: [{ ...sq(0), on: false }] }
+  expect(hasParts(none)).toBe(false)
+  expect(codeAt(none, 0.5, 1)!.build).toMatchObject({ mode: 'flow', steps: [] })
+  expect(none.buildMode).toBe('parts')
+  expect(hasParts(two)).toBe(true)
+})
+
+test('section names and the kept AI result are validated', () => {
+  const s = sanitizeCode({ code: 'a\nb', sections: [{ line: 0, name: '  \u0000 a very long name that goes past the cap  ', on: false }, { line: 1 }], ai: { file: 'x.ts', code: 'a\nb', sections: [{ line: 0, name: 'moon' }], model: 'm'.repeat(200), at: NaN } })!
+  expect(s.sections[0]).toMatchObject({ name: 'a very long name that go', on: false })
+  expect(s.sections[1]).toMatchObject({ name: 'part_2', on: true })
+  expect(s.ai!.model.length).toBe(80)
+  expect(s.ai!.at).toBe(0)
+  expect(s.ai!.sections[0]!.name).toBe('moon')
+  expect(isAiCode(s)).toBe(true)
+  expect(isAiCode({ ...s, code: 'a' })).toBe(false)
+  for (const ai of [null, 5, {}, { code: 3 }, { code: '  ' }]) expect(sanitizeCode({ ai })!.ai).toBeNull()
+  expect(sanitizeCode({})!.ai).toBeNull()
 })

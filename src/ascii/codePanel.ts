@@ -3,17 +3,22 @@ import { DEFAULT_THEME, isTheme } from './codeThemes'
 
 /** Saved with the project. */
 /** `typing`: seconds the whole code takes to type; 0 = it finishes with the video (at TYPING_END of its length). A longer time than the video leaves the code unfinished at the end; the picture's build always follows the video, so the picture is complete either way. */
-export interface CodeSpec { on: boolean; file: string; code: string; height: number; hud: boolean; build: boolean; typing: number; theme: string; sections: CodeSection[] }
+export interface CodeSpec { on: boolean; file: string; code: string; height: number; hud: boolean; theme: string; buildMode: BuildMode; typing: number; sections: CodeSection[]; ai: AiResult | null }
+/** How the picture is built while the code is typed: not at all, continuously with the code, or part by part (needs sections). */
+export type BuildMode = 'off' | 'flow' | 'parts'
+const BUILD_MODES: readonly BuildMode[] = ['off', 'flow', 'parts']
+/** The last AI output, kept with the project so it never has to be requested again. */
+export interface AiResult { file: string; code: string; sections: CodeSection[]; model: string; at: number }
 /** A box in percent of the picture (x, y = top-left corner). */
 export interface Box { x: number; y: number; w: number; h: number }
 /** How a part appears: rows top to bottom, rise bottom to top, sweep left to right, radial from the centre, scatter in random order. */
 export type Reveal = 'rows' | 'rise' | 'sweep' | 'radial' | 'scatter'
 export const REVEALS: readonly Reveal[] = ['rows', 'rise', 'sweep', 'radial', 'scatter']
 /** Which part of the picture a stretch of the code draws: from line `line` to the next section's line; one thing may sit in up to MAX_BOXES places. */
-export interface CodeSection { line: number; boxes: Box[]; shape: 'rect' | 'ellipse'; reveal: Reveal; kind: 'draw' | 'colour' }
+export interface CodeSection { name: string; line: number; boxes: Box[]; shape: 'rect' | 'ellipse'; reveal: Reveal; kind: 'draw' | 'colour'; on: boolean }
 export interface BuildStep { boxes: Box[]; shape: 'rect' | 'ellipse'; reveal: Reveal; kind: 'draw' | 'colour'; p: number }
 /** How far the picture is built: overall typing progress and, per section, how much of its characters are typed (both 0..1). */
-export interface BuildState { p: number; steps: BuildStep[] }
+export interface BuildState { p: number; mode: 'flow' | 'parts'; steps: BuildStep[] }
 /** The panel at one moment; lives on Settings.code for one frame, like Settings.texts. */
 export interface CodeFrame { file: string; lines: string[]; shown: number; height: number; hud: boolean; time: number; theme: string; build?: BuildState }
 export type TokenKind = 'plain' | 'keyword' | 'number' | 'string' | 'comment' | 'call'
@@ -28,17 +33,36 @@ export const MAX_SECTIONS = 12
 export const MAX_BOXES = 4
 
 export function defaultCode(): CodeSpec {
-  return { on: false, file: 'sketch.ts', code: '', height: 35, hud: true, build: true, typing: 0, theme: DEFAULT_THEME, sections: [] }
+  return { on: false, file: 'sketch.ts', code: '', height: 35, hud: true, theme: DEFAULT_THEME, buildMode: 'flow', typing: 0, sections: [], ai: null }
 }
 
 export function sanitizeCode(raw: unknown): CodeSpec | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as Record<string, unknown>
-  const file = (typeof r.file === 'string' ? r.file : '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40)
-  const code = (typeof r.code === 'string' ? r.code : '').replace(/\r/g, '').replace(/\t/g, '  ').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').split('\n').slice(0, MAX_CODE_LINES).map((l) => l.slice(0, MAX_CODE_COLS)).join('\n')
+  const file = cleanFile(r.file)
+  const code = cleanCode(r.code)
   const h = typeof r.height === 'number' && Number.isFinite(r.height) ? r.height : 35
-  return { on: !!r.on, file: file || 'sketch.ts', code, height: Math.min(50, Math.max(20, h)), hud: r.hud !== false, build: r.build !== false, typing: typeof r.typing === 'number' && Number.isFinite(r.typing) ? Math.min(MAX_TYPING, Math.max(0, r.typing)) : 0, theme: isTheme(r.theme) ? r.theme : DEFAULT_THEME, sections: sanitizeSections(r.sections, code.split('\n').length) }
+  // Records from before the build styles: a boolean build (false = off); anything else, with or without sections, is the continuous flow.
+  const buildMode: BuildMode = BUILD_MODES.includes(r.buildMode as BuildMode) ? r.buildMode as BuildMode : r.buildMode === undefined && r.build === false ? 'off' : 'flow'
+  return { on: !!r.on, file: file || 'sketch.ts', code, height: Math.min(50, Math.max(20, h)), hud: r.hud !== false, theme: isTheme(r.theme) ? r.theme : DEFAULT_THEME, buildMode, typing: typeof r.typing === 'number' && Number.isFinite(r.typing) ? Math.min(MAX_TYPING, Math.max(0, r.typing)) : 0, sections: sanitizeSections(r.sections, code.split('\n').length), ai: sanitizeAi(r.ai) }
 }
+
+const cleanFile = (v: unknown) => (typeof v === 'string' ? v : '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40)
+const cleanCode = (v: unknown) => (typeof v === 'string' ? v : '').replace(/\r/g, '').replace(/\t/g, '  ').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').split('\n').slice(0, MAX_CODE_LINES).map((l) => l.slice(0, MAX_CODE_COLS)).join('\n')
+
+function sanitizeAi(raw: unknown): AiResult | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  if (typeof r.code !== 'string') return null
+  const code = cleanCode(r.code)
+  if (!code.trim()) return null
+  return { file: cleanFile(r.file) || 'sketch.ts', code, sections: sanitizeSections(r.sections, code.split('\n').length), model: typeof r.model === 'string' ? r.model.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 80) : '', at: typeof r.at === 'number' && Number.isFinite(r.at) ? r.at : 0 }
+}
+
+/** The code on screen is exactly what the AI wrote (not edited since). */
+export const isAiCode = (spec: CodeSpec): boolean => spec.ai !== null && spec.code === spec.ai.code
+/** At least one section that is on and has a box. */
+export const hasParts = (spec: CodeSpec): boolean => (spec.sections ?? []).some((s) => s.on && s.boxes.length > 0)
 
 function sanitizeBox(v: unknown): Box | null {
   if (!v || typeof v !== 'object') return null
@@ -60,7 +84,8 @@ function sanitizeSections(raw: unknown, lines: number): CodeSection[] {
     if (!boxes.length) boxes.push({ x: 0, y: 0, w: 100, h: 100 })
     const shape = s.shape === 'ellipse' ? 'ellipse' : 'rect'
     const line = typeof s.line === 'number' && Number.isFinite(s.line) ? Math.min(lines - 1, Math.max(0, s.line)) : 0
-    out.push({ line: Math.round(line), boxes, shape, reveal: REVEALS.includes(s.reveal) ? s.reveal : shape === 'ellipse' ? 'radial' : 'rows', kind: s.kind === 'colour' ? 'colour' : 'draw' })
+    const name = (typeof s.name === 'string' ? s.name : '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 24) || `part_${out.length + 1}`
+    out.push({ name, on: s.on !== false, line: Math.round(line), boxes, shape, reveal: REVEALS.includes(s.reveal) ? s.reveal : shape === 'ellipse' ? 'radial' : 'rows', kind: s.kind === 'colour' ? 'colour' : 'draw' })
   }
   out.sort((a, b) => a.line - b.line)
   return out.filter((s, i) => i === 0 || s.line !== out[i - 1]!.line)
@@ -77,13 +102,14 @@ export function codeAt(spec: CodeSpec | null | undefined, t: number, end: number
   const p = span > 0 ? Math.min(1, time / span) : 1
   const shown = Math.round(p * total)
   const frame: CodeFrame = { file: spec.file, lines, shown, height: spec.height, hud: spec.hud, time, theme: isTheme(spec.theme) ? spec.theme : DEFAULT_THEME }
-  if (spec.build && lines.length) {
+  const mode: BuildMode = spec.buildMode === 'parts' && !hasParts(spec) ? 'flow' : spec.buildMode
+  if (mode !== 'off' && lines.length) {
     const at = (line: number) => { let o = 0; for (let i = 0; i < Math.min(line, lines.length); i++) o += lines[i]!.length + 1; return Math.min(o, total) }
-    const secs = spec.sections ?? []
+    const secs = mode === 'parts' ? (spec.sections ?? []).filter((x) => x.on) : []
     // The build runs on the video's own clock, as if the code were typed in step with it: a slower or faster typing time does not hold the picture back.
     const bp = end > 0 ? Math.min(1, time / (end * TYPING_END)) : 1
     const typed = Math.round(bp * total)
-    frame.build = { p: bp, steps: secs.map((s, i) => {
+    frame.build = { p: bp, mode: mode === 'parts' ? 'parts' : 'flow', steps: secs.map((s, i) => {
       // Lines before the first section (imports, constants) count toward it.
       const a = i === 0 ? 0 : at(s.line), b = i + 1 < secs.length ? at(secs[i + 1]!.line) : total
       // Plain copies: the spec is reactive in the app, and a proxy cannot be posted to the render workers.
