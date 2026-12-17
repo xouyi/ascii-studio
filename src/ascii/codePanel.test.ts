@@ -70,3 +70,12 @@ test('codeAt gives each section its own typing progress', () => {
   expect(codeAt({ ...spec, build: false }, 0.5, 1)!.build).toBeUndefined()
   expect(codeAt({ ...spec, code: '  ' }, 0.5, 1)!.build).toBeUndefined()
 })
+
+test('a typing time of its own: faster than the video finishes early, slower leaves the code unfinished', () => {
+  expect(codeAt({ ...spec, typing: 2 }, 1, 10)!.shown).toBe(3) // half of 5, rounded
+  expect(codeAt({ ...spec, typing: 2 }, 2, 10)!.shown).toBe(5)
+  expect(codeAt({ ...spec, typing: 40 }, 10, 10)!.shown).toBe(1) // the video ends a quarter of the way in
+  expect(sanitizeCode({ typing: -3 })!.typing).toBe(0)
+  expect(sanitizeCode({ typing: 99999 })!.typing).toBe(600)
+  expect(sanitizeCode({})!.typing).toBe(0) // projects saved before the field finish with the video
+})

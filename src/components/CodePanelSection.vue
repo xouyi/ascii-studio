@@ -2,11 +2,11 @@
 import { computed, ref } from 'vue'
 import { ElfButton, ElfCollapsible, ElfCollapsibleContent, ElfCollapsibleTrigger, ElfDropdownMenu, ElfDropdownMenuContent, ElfDropdownMenuItem, ElfDropdownMenuTrigger, ElfInput, ElfLabel, ElfSpinner, ElfTextarea } from '@xouyi/elfui'
 import { ChevronDown, ChevronRight } from '@lucide/vue'
-import { defaultCode, MAX_CODE_COLS, MAX_CODE_LINES } from '../ascii/codePanel'
+import { defaultCode, MAX_CODE_COLS, MAX_CODE_LINES, MAX_TYPING, TYPING_END } from '../ascii/codePanel'
 import type { AiProvider } from '../ascii/codeGen'
 import { CODE_SAMPLES } from '../ascii/codeSamples'
 import type { FrameSource } from '../ascii/source'
-import { audioSpec } from '../composables/useAudioTimeline'
+import { audioSpec, timelineDuration } from '../composables/useAudioTimeline'
 import { aiConfig, cancelGenerate, generate, generating, setCode } from '../composables/useCodePanel'
 import SelectField from './SelectField.vue'
 import SliderField from './SliderField.vue'
@@ -19,6 +19,10 @@ const on = computed({ get: () => spec.value.on, set: (v: boolean) => setCode({ o
 const hud = computed({ get: () => spec.value.hud, set: (v: boolean) => setCode({ hud: v }) })
 const build = computed({ get: () => spec.value.build, set: (v: boolean) => setCode({ build: v }) })
 const height = computed({ get: () => spec.value.height, set: (v: number) => setCode({ height: v }) })
+// Typing time: 0 means the code finishes with the video; a time of its own can be shorter (done early) or longer (left unfinished).
+const withVideo = computed({ get: () => spec.value.typing === 0, set: (v: boolean) => setCode({ typing: v ? 0 : Math.max(1, Math.round(timelineDuration.value * TYPING_END)) }) })
+const typing = computed({ get: () => spec.value.typing, set: (v: number) => setCode({ typing: v }) })
+const speed = computed(() => (spec.value.typing > 0 ? Math.round(spec.value.code.trimEnd().length / spec.value.typing) : 0))
 const code = computed({ get: () => spec.value.code, set: (v: string) => setCode({ code: v }) })
 const onFile = (e: Event) => {
   const input = e.target as HTMLInputElement
@@ -59,6 +63,9 @@ async function frame(): Promise<string> {
     <SliderField v-if="on" v-model="height" label="Panel height" :min="20" :max="50" suffix=" %" :default-value="35" />
     <SwitchField v-model="hud" label="HUD" />
     <SwitchField v-model="build" label="Build the picture" />
+    <SwitchField v-model="withVideo" label="Finish with the video" />
+    <SliderField v-if="!withVideo" v-model="typing" label="Typing time" :min="1" :max="MAX_TYPING" :step="1" suffix=" s" :default-value="Math.max(1, Math.round(timelineDuration * TYPING_END))" />
+    <p v-if="!withVideo" class="text-xs text-muted-foreground tabular-nums">{{ speed }} characters a second</p>
     <ElfTextarea v-model="code" :rows="8" class="font-mono text-xs" spellcheck="false" :aria-label="`Code (up to ${MAX_CODE_LINES} lines of ${MAX_CODE_COLS} characters)`" />
     <p v-if="spec.sections.length" class="flex items-center justify-between text-xs text-muted-foreground">
       {{ spec.sections.length }} parts follow the code

@@ -21,5 +21,5 @@ test('a project keeps its code panel', () => {
   const code = { on: true, file: 'a.ts', code: 'x', height: 35, hud: true }
   const json = JSON.stringify({ app: 'ascii-studio', version: 1, name: 'x.png', kind: 'image', fileType: 'image/png', audio: { code } })
   const { project } = buildImport(json, new Map([['file', new Blob(['abc'])]]), 'p_new', 5)
-  expect(project.audio?.code).toEqual({ ...code, build: true, sections: [] }) // saved before the build existed
+  expect(project.audio?.code).toEqual({ ...code, build: true, typing: 0, sections: [] }) // saved before the build and the typing time existed
 })

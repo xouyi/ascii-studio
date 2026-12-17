@@ -1,7 +1,8 @@
 /** The code panel's pure model: what is typed when, which lines show, and the colouring. */
 
 /** Saved with the project. */
-export interface CodeSpec { on: boolean; file: string; code: string; height: number; hud: boolean; build: boolean; sections: CodeSection[] }
+/** `typing`: seconds the whole code takes to type; 0 = it finishes with the video (at TYPING_END of its length). A longer time than the video leaves the code, and the picture it builds, unfinished at the end. */
+export interface CodeSpec { on: boolean; file: string; code: string; height: number; hud: boolean; build: boolean; typing: number; sections: CodeSection[] }
 /** Which part of the picture a stretch of the code draws: from line `line` to the next section's line; box in percent of the picture. */
 export interface CodeSection { line: number; x: number; y: number; w: number; h: number; shape: 'rect' | 'ellipse'; kind: 'draw' | 'colour' }
 export interface BuildStep { x: number; y: number; w: number; h: number; shape: 'rect' | 'ellipse'; kind: 'draw' | 'colour'; p: number }
@@ -15,10 +16,12 @@ export interface Token { text: string; kind: TokenKind }
 export const MAX_CODE_LINES = 120
 export const MAX_CODE_COLS = 100
 export const TYPING_END = 0.92
+/** Longest typing time that can be set by hand, seconds. */
+export const MAX_TYPING = 600
 export const MAX_SECTIONS = 12
 
 export function defaultCode(): CodeSpec {
-  return { on: false, file: 'sketch.ts', code: '', height: 35, hud: true, build: true, sections: [] }
+  return { on: false, file: 'sketch.ts', code: '', height: 35, hud: true, build: true, typing: 0, sections: [] }
 }
 
 export function sanitizeCode(raw: unknown): CodeSpec | null {
@@ -27,7 +30,7 @@ export function sanitizeCode(raw: unknown): CodeSpec | null {
   const file = (typeof r.file === 'string' ? r.file : '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40)
   const code = (typeof r.code === 'string' ? r.code : '').replace(/\r/g, '').replace(/\t/g, '  ').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').split('\n').slice(0, MAX_CODE_LINES).map((l) => l.slice(0, MAX_CODE_COLS)).join('\n')
   const h = typeof r.height === 'number' && Number.isFinite(r.height) ? r.height : 35
-  return { on: !!r.on, file: file || 'sketch.ts', code, height: Math.min(50, Math.max(20, h)), hud: r.hud !== false, build: r.build !== false, sections: sanitizeSections(r.sections, code.split('\n').length) }
+  return { on: !!r.on, file: file || 'sketch.ts', code, height: Math.min(50, Math.max(20, h)), hud: r.hud !== false, build: r.build !== false, typing: typeof r.typing === 'number' && Number.isFinite(r.typing) ? Math.min(MAX_TYPING, Math.max(0, r.typing)) : 0, sections: sanitizeSections(r.sections, code.split('\n').length) }
 }
 
 function sanitizeSections(raw: unknown, lines: number): CodeSection[] {
@@ -50,7 +53,8 @@ export function codeAt(spec: CodeSpec | null | undefined, t: number, end: number
   if (!lines.some((l) => l.trim())) lines.length = 0
   const total = lines.join('\n').length
   const time = Number.isFinite(t) ? Math.max(0, t) : 0
-  const p = end > 0 ? Math.min(1, time / (end * TYPING_END)) : 1
+  const span = spec.typing > 0 ? spec.typing : end * TYPING_END
+  const p = span > 0 ? Math.min(1, time / span) : 1
   const shown = Math.round(p * total)
   const frame: CodeFrame = { file: spec.file, lines, shown, height: spec.height, hud: spec.hud, time }
   if (spec.build && lines.length) {
