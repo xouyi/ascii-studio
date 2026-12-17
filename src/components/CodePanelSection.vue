@@ -7,7 +7,7 @@ import { defaultCode, MAX_CODE_COLS, MAX_CODE_LINES, MAX_TYPING, TYPING_END } fr
 import { MODEL_OPTIONS, type AiProvider } from '../ascii/codeGen'
 import { CODE_SAMPLES } from '../ascii/codeSamples'
 import type { FrameSource } from '../ascii/source'
-import { audioSpec, timelineDuration } from '../composables/useAudioTimeline'
+import { audioSpec, timelineDuration, transport } from '../composables/useAudioTimeline'
 import { aiConfig, cancelGenerate, generate, generating, setCode } from '../composables/useCodePanel'
 import SelectField from './SelectField.vue'
 import SliderField from './SliderField.vue'
@@ -17,6 +17,11 @@ const props = defineProps<{ source: FrameSource }>()
 
 const spec = computed(() => audioSpec.code ?? defaultCode())
 const on = computed({ get: () => spec.value.on, set: (v: boolean) => setCode({ on: v }) })
+// A plain photo has no timeline to type along: switching the panel on (by hand, a sample or AI) gives it a length, so it plays and saves as a video.
+const PHOTO_SECONDS = 10
+watch(() => spec.value.on, (v) => {
+  if (v && !props.source.isAnimated && timelineDuration.value <= 0) transport.setStillLength(PHOTO_SECONDS)
+}, { immediate: true })
 const hud = computed({ get: () => spec.value.hud, set: (v: boolean) => setCode({ hud: v }) })
 const theme = computed({ get: () => spec.value.theme, set: (v: string) => setCode({ theme: v }) })
 const THEMES = CODE_THEMES.map((t) => ({ value: t.id, label: t.label }))

@@ -148,7 +148,7 @@ const onGif = () => props.source && saveGifNow(props.source, props.settings)
       </ElfDropdownMenu>
     </section>
 
-    <CodePanelSection v-if="source.isAnimated && !qrActive" :source="source" />
+    <CodePanelSection v-if="!source.live && !qrActive" :source="source" />
 
     <section v-if="source.isAnimated" class="grid min-w-0 grid-cols-1 gap-3 border-t border-border pt-4" aria-labelledby="export-video">
       <h3 id="export-video" class="text-xs font-medium text-muted-foreground">Video</h3>
