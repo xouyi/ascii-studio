@@ -1,4 +1,4 @@
-import type { CodeSection } from './codePanel'
+import { MAX_BOXES, REVEALS, type Box, type CodeSection } from './codePanel'
 
 export type AiProvider = 'anthropic' | 'openai'
 export interface AiConfig { provider: AiProvider; keys: Record<AiProvider, string>; models: Record<AiProvider, string> }
@@ -50,17 +50,23 @@ export function loadAiConfig(raw: string | null): AiConfig {
 }
 
 export const CODE_PROMPT = [
-  'You see one frame of a picture that will be shown as ASCII art and "programmed" on screen: the picture is built while a person types code.',
-  'Write TypeScript that reads like the creative-coding program that draws THIS picture as ASCII, split into 5 to 9 sections in the order a person would build the picture:',
-  'first the big shapes (background, ground, the main subject\'s silhouette), then smaller parts, then one or two colour/palette sections, then details and lights.',
+  'You see one frame of a picture that will be shown as ASCII art and "programmed" on screen: the picture is built object by object while a person types code, and each part of the code makes its own part of the picture appear.',
+  'Write TypeScript that reads like the creative-coding program that really draws THIS picture as ASCII.',
+  'First look at the picture and list its real, distinct things (for a night scene: sky, moon, hills, house, windows and light, trees, snow or ground, stars). Then return 7 to 12 sections, in the order a person would build the scene:',
+  '1. The background or sky first: one section whose box is the whole picture (0 0 100 100). Everything else is drawn on top of it, and the most specific (smallest) box owns a cell, so the background fills in around the other things.',
+  '2. Then the large shapes, back to front (far hills before near ground).',
+  '3. Then the main subject, then its parts (roof, door, windows).',
+  '4. Then small things and lights last (stars, snow, glows).',
   'Each section has:',
-  '- "name": a short snake_case name.',
-  '- "x", "y", "w", "h": the bounding box of the part of the picture that section draws, in percent of the picture (0-100; x and y are the top-left corner). It must really match where that thing is in the picture.',
-  '- "shape": "ellipse" for round things (a sun, a face, a ball), otherwise "rect".',
-  '- "kind": "draw" for a section that makes shapes appear, "colour" for a section about palette, colours or light (its box is the area that gets its colour).',
-  '- "code": 6 to 16 lines of TypeScript for that part: a function or a few constants named after what is actually there (its subject, shapes, colours, light, motion), at most 70 characters a line, two-space indent, a short comment or two.',
-  'All sections together are 60 to 100 lines. The code never runs; it has to read like real code and match the picture.',
-  'Reply with only this JSON and nothing else: {"file": "<short_snake_case>.ts", "sections": [{"name": "...", "x": 0, "y": 0, "w": 100, "h": 100, "shape": "rect", "kind": "draw", "code": "..."}]}',
+  '- "name": snake_case, the thing it draws.',
+  '- "boxes": 1 to 4 tight bounding boxes {"x", "y", "w", "h"} in percent of the picture (x and y are the top-left corner), around where that thing REALLY is. Tight, not generous. Give separate boxes for separate instances: a tree on the left and one on the right are two boxes of one "trees" section.',
+  '- "shape": "ellipse" for round things, otherwise "rect".',
+  '- "reveal": how it should appear. "rise" for things that grow from the ground (trees, buildings, hills, mountains), "radial" for round or glowing things (sun, moon, lamps, faces), "sweep" for flat wide things (ground, water, horizon), "scatter" for many small things (stars, snow, lights, texture), "rows" otherwise (top to bottom).',
+  '- "kind": "draw" (almost always), or "colour" only for a separate palette or lighting pass over an area.',
+  '- "code": 6 to 14 lines of TypeScript that read like the real code that draws THAT thing in ASCII: a function named after the thing; numeric constants taken from the picture and consistent with its box (its centre and size as fractions of the picture, e.g. const MOON = { x: 0.78, y: 0.16, r: 0.07 }); the characters or colour it would use (a ramp string, a hex colour that matches what is in the picture); a loop or a distance test that would plausibly produce that shape. At most 70 characters a line, two-space indent, a short comment where a person would write one.',
+  'The first section\'s code may start with two or three shared lines (grid size, a ramp, a put(x, y, ch) helper) that later sections call, so the whole thing reads as one program.',
+  'All sections together are 70 to 100 lines. The code never runs; it has to read like real code and match the picture.',
+  'Reply with only this JSON and nothing else: {"file": "<short_snake_case>.ts", "sections": [{"name": "...", "boxes": [{"x": 0, "y": 0, "w": 100, "h": 100}], "shape": "rect", "reveal": "rows", "kind": "draw", "code": "..."}]}',
 ].join('\n')
 
 const DECLINED = 'The provider declined this picture.'
@@ -102,6 +108,8 @@ export function wasRefused(provider: AiProvider, json: unknown): boolean {
 
 export interface GeneratedCode { file: string; code: string; sections: CodeSection[] }
 
+const isBox = (b: any): b is Box => !!b && ['x', 'y', 'w', 'h'].every((k) => typeof b[k] === 'number' && Number.isFinite(b[k]))
+
 export function parseCode(text: string): GeneratedCode | null {
   const a = text.indexOf('{'), b = text.lastIndexOf('}')
   if (a < 0 || b <= a) return null
@@ -115,8 +123,10 @@ export function parseCode(text: string): GeneratedCode | null {
     for (const s of o.sections) {
       if (typeof s?.code !== 'string' || !s.code.trim()) continue
       const code = s.code.replace(/\s+$/, '')
-      const box = ['x', 'y', 'w', 'h'].every((k) => typeof s[k] === 'number' && Number.isFinite(s[k]))
-      sections.push({ line, x: box ? s.x : 0, y: box ? s.y : 0, w: box ? s.w : 100, h: box ? s.h : 100, shape: s.shape === 'ellipse' ? 'ellipse' : 'rect', kind: s.kind === 'colour' ? 'colour' : 'draw' })
+      const boxes = (Array.isArray(s.boxes) ? s.boxes : [s]).slice(0, MAX_BOXES).filter(isBox).map(({ x, y, w, h }: Box) => ({ x, y, w, h }))
+      if (!boxes.length) boxes.push({ x: 0, y: 0, w: 100, h: 100 })
+      const shape = s.shape === 'ellipse' ? 'ellipse' : 'rect'
+      sections.push({ line, boxes, shape, reveal: REVEALS.includes(s.reveal) ? s.reveal : shape === 'ellipse' ? 'radial' : 'rows', kind: s.kind === 'colour' ? 'colour' : 'draw' })
       parts.push(code)
       line += code.split('\n').length + 1
     }

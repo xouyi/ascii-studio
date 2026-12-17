@@ -51,24 +51,51 @@ test('tokenize colours keywords, numbers, strings, comments and calls', () => {
 })
 
 test('sections are validated and sorted', () => {
-  const sec = (o: object) => ({ line: 0, x: 0, y: 0, w: 50, h: 50, shape: 'rect', kind: 'draw', ...o })
-  const raw = { on: true, code: 'a\nb\nc', sections: [sec({ line: 2, x: 90, w: 50, shape: 'blob', kind: '?' }), sec({ line: 0 }), sec({ line: 0, x: 5 }), sec({ line: 99, w: NaN }), 7] }
+  const box = { x: 0, y: 0, w: 50, h: 50 }
+  const sec = (o: object) => ({ line: 0, boxes: [box], shape: 'rect', reveal: 'rise', kind: 'draw', ...o })
+  const raw = { on: true, code: 'a\nb\nc', sections: [sec({ line: 2, boxes: [{ ...box, x: 90 }], shape: 'blob', reveal: '?', kind: '?' }), sec({ line: 0 }), sec({ line: 0, reveal: 'sweep' }), sec({ line: 99, boxes: [{ ...box, w: NaN }] }), 7] }
   const s = sanitizeCode(raw)!
   expect(s.build).toBe(true)
   expect(s.sections.map((x) => x.line)).toEqual([0, 2])
-  expect(s.sections[1]).toMatchObject({ x: 90, w: 10, shape: 'rect', kind: 'draw' })
+  expect(s.sections[0]!.reveal).toBe('rise')
+  expect(s.sections[1]).toMatchObject({ boxes: [{ x: 90, w: 10 }], shape: 'rect', reveal: 'rows', kind: 'draw' })
   expect(sanitizeCode({ ...raw, build: false })!.build).toBe(false)
   expect(sanitizeCode({ sections: Array.from({ length: 20 }, (_, i) => sec({ line: i })), code: '\n'.repeat(30) })!.sections.length).toBe(12)
 })
 
+test('old saved sections (x, y, w, h on the section) become one box; no usable box means the whole picture; at most 4 boxes', () => {
+  const s = sanitizeCode({ code: 'a\nb', sections: [{ line: 0, x: 10, y: 20, w: 30, h: 40, shape: 'ellipse', kind: 'draw' }, { line: 1, boxes: [null, 'x'], kind: 'draw' }] })!.sections
+  expect(s[0]).toEqual({ line: 0, boxes: [{ x: 10, y: 20, w: 30, h: 40 }], shape: 'ellipse', reveal: 'radial', kind: 'draw' })
+  expect(s[1]!.boxes).toEqual([{ x: 0, y: 0, w: 100, h: 100 }])
+  const many = Array.from({ length: 7 }, (_, i) => ({ x: i, y: 0, w: 5, h: 5 }))
+  expect(sanitizeCode({ code: 'a', sections: [{ line: 0, boxes: many }] })!.sections[0]!.boxes.length).toBe(4)
+})
+
+test('theme: a known id or the default', () => {
+  expect(sanitizeCode({ theme: 'nord' })!.theme).toBe('nord')
+  expect(sanitizeCode({ theme: 'nope' })!.theme).toBe('midnight')
+  expect(sanitizeCode({})!.theme).toBe('midnight')
+  expect(codeAt({ ...spec, theme: 'dracula' }, 1, 10)!.theme).toBe('dracula')
+})
+
+const sq = (line: number, kind: 'draw' | 'colour' = 'draw') => ({ line, boxes: [{ x: 0, y: 0, w: 10, h: 10 }], shape: 'rect' as const, reveal: 'rows' as const, kind })
+
 test('codeAt gives each section its own typing progress', () => {
-  const spec = { ...defaultCode(), on: true, code: 'abcd\nefgh', sections: [{ line: 0, x: 0, y: 0, w: 10, h: 10, shape: 'rect' as const, kind: 'draw' as const }, { line: 1, x: 0, y: 0, w: 10, h: 10, shape: 'rect' as const, kind: 'colour' as const }] }
+  const spec = { ...defaultCode(), on: true, code: 'abcd\nefgh', sections: [sq(0), sq(1, 'colour')] }
   const f = codeAt(spec, 0.46, 1)!
   expect(f.shown).toBe(5)
   expect(f.build!.steps.map((s) => s.p)).toEqual([1, 0])
   expect(f.build!.p).toBeCloseTo(0.5)
   expect(codeAt({ ...spec, build: false }, 0.5, 1)!.build).toBeUndefined()
   expect(codeAt({ ...spec, code: '  ' }, 0.5, 1)!.build).toBeUndefined()
+})
+
+test('the first section starts at progress 0 (lines before it count) and the last ends at 1', () => {
+  const spec = { ...defaultCode(), on: true, code: 'import a\nconst b\ndraw1\ndraw2', sections: [sq(2), sq(3)] }
+  const at = (t: number) => codeAt(spec, t, 1)!.build!.steps.map((s) => s.p)
+  expect(at(0)).toEqual([0, 0])
+  expect(at(0.1)[0]).toBeGreaterThan(0) // imports are not dead time
+  expect(at(0.92)).toEqual([1, 1])
 })
 
 test('a typing time of its own: faster than the video finishes early, slower leaves the code unfinished', () => {

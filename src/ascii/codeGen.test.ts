@@ -13,18 +13,21 @@ test('parseCode rejects what it cannot use', () => {
   expect(parseCode('{"file":"a.ts","code":"   "}')).toBeNull()
   expect(parseCode('{"file":"a.ts","code":"cut off')).toBeNull()
 })
-test('parseCode joins sections and gives each its line', () => {
+test('parseCode joins sections, carries boxes and reveal, and gives each its line', () => {
   const reply = JSON.stringify({ file: 'sun.ts', sections: [
-    { name: 'sky', x: 0, y: 0, w: 100, h: 60, shape: 'rect', kind: 'draw', code: 'const a = 1\nconst b = 2\n' },
-    { name: 'junk', x: 0, y: 0, w: 1, h: 1, code: '  ' },
-    { name: 'sun', x: 40, y: 10, w: 20, h: 20, shape: 'ellipse', kind: 'colour', code: 'const c = 3' },
-    { name: 'odd', x: 'a', y: 5, w: 1, h: 1, shape: 'star', kind: 'x', code: 'let d' },
+    { name: 'sky', boxes: [{ x: 0, y: 0, w: 100, h: 60 }], shape: 'rect', reveal: 'sweep', kind: 'draw', code: 'const a = 1\nconst b = 2\n' },
+    { name: 'junk', boxes: [], code: '  ' },
+    { name: 'trees', boxes: [{ x: 5, y: 40, w: 10, h: 40 }, { x: 80, y: 42, w: 12, h: 38 }, { x: 'a' }, 3, { x: 1, y: 1, w: 1, h: 1 }, { x: 2, y: 2, w: 1, h: 1 }], shape: 'rect', reveal: 'rise', kind: 'colour', code: 'const c = 3' },
+    { name: 'odd', boxes: 'no', x: 'a', y: 5, w: 1, h: 1, shape: 'ellipse', reveal: 'zoom', kind: 'x', code: 'let d' },
+    { name: 'old', x: 10, y: 20, w: 30, h: 40, code: 'let e' },
   ] })
   const out = parseCode(`ok ${reply}`)!
-  expect(out.code).toBe('const a = 1\nconst b = 2\n\nconst c = 3\n\nlet d')
-  expect(out.sections.map((s) => s.line)).toEqual([0, 3, 5])
-  expect(out.sections[1]).toEqual({ line: 3, x: 40, y: 10, w: 20, h: 20, shape: 'ellipse', kind: 'colour' })
-  expect(out.sections[2]).toEqual({ line: 5, x: 0, y: 0, w: 100, h: 100, shape: 'rect', kind: 'draw' })
+  expect(out.code).toBe('const a = 1\nconst b = 2\n\nconst c = 3\n\nlet d\n\nlet e')
+  expect(out.sections.map((s) => s.line)).toEqual([0, 3, 5, 7])
+  expect(out.sections[0]).toEqual({ line: 0, boxes: [{ x: 0, y: 0, w: 100, h: 60 }], shape: 'rect', reveal: 'sweep', kind: 'draw' })
+  expect(out.sections[1]).toEqual({ line: 3, boxes: [{ x: 5, y: 40, w: 10, h: 40 }, { x: 80, y: 42, w: 12, h: 38 }], shape: 'rect', reveal: 'rise', kind: 'colour' })
+  expect(out.sections[2]).toEqual({ line: 5, boxes: [{ x: 0, y: 0, w: 100, h: 100 }], shape: 'ellipse', reveal: 'radial', kind: 'draw' })
+  expect(out.sections[3]).toEqual({ line: 7, boxes: [{ x: 10, y: 20, w: 30, h: 40 }], shape: 'rect', reveal: 'rows', kind: 'draw' })
   expect(out.code.split('\n')[out.sections[1]!.line]).toBe('const c = 3')
 })
 test('parseCode needs usable code in at least one section', () => {

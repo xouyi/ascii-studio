@@ -14,7 +14,7 @@ function fake() {
   } as unknown as Ctx
   return { ctx, rects, texts }
 }
-const frame = (o: Partial<CodeFrame> = {}): CodeFrame => ({ file: 'a.ts', lines: ['const a = 1', 'return a'], shown: 19, height: 35, hud: false, time: 1, ...o })
+const frame = (o: Partial<CodeFrame> = {}): CodeFrame => ({ file: 'a.ts', lines: ['const a = 1', 'return a'], shown: 19, height: 35, hud: false, time: 1, theme: 'midnight', ...o })
 const W = 400
 const H = 800
 
@@ -48,4 +48,19 @@ test('hud off draws nothing above the panel; hud on covers the picture', () => {
   const on = fake()
   expect(drawCodePanel(on.ctx, W, H, frame({ hud: true }), 'mono', 3803)).toEqual({ x: 0, y: 0, w: W, h: H })
   expect(on.texts.some((t) => t.s === 'letters 3 803')).toBe(true)
+})
+
+test('a theme changes the panel fill and a keyword colour', () => {
+  const run = (theme: string) => {
+    const fills: string[] = []
+    const colours: Record<string, string> = {}
+    let cur = ''
+    const ctx = { save() {}, restore() {}, beginPath() {}, clip() {}, rect() {}, measureText: (s: string) => ({ width: s.length * 6 }), fillRect() { fills.push(cur) }, fillText(s: string) { colours[s] = cur }, set fillStyle(v: string) { cur = v }, get fillStyle() { return cur } } as unknown as Ctx
+    drawCodePanel(ctx, W, H, frame({ theme }), 'mono', 0)
+    return { panel: fills[0], keyword: colours.const }
+  }
+  const a = run('midnight'), b = run('dracula')
+  expect(a.panel).not.toBe(b.panel)
+  expect(a.keyword).not.toBe(b.keyword)
+  expect(b.panel).toBe('#282a36')
 })

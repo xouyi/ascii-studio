@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { ElfButton, ElfCollapsible, ElfCollapsibleContent, ElfCollapsibleTrigger, ElfDropdownMenu, ElfDropdownMenuContent, ElfDropdownMenuItem, ElfDropdownMenuTrigger, ElfInput, ElfLabel, ElfSpinner, ElfTextarea } from '@xouyi/elfui'
 import { ChevronDown, ChevronRight } from '@lucide/vue'
+import { CODE_THEMES } from '../ascii/codeThemes'
 import { defaultCode, MAX_CODE_COLS, MAX_CODE_LINES, MAX_TYPING, TYPING_END } from '../ascii/codePanel'
 import { MODEL_OPTIONS, type AiProvider } from '../ascii/codeGen'
 import { CODE_SAMPLES } from '../ascii/codeSamples'
@@ -17,6 +18,8 @@ const props = defineProps<{ source: FrameSource }>()
 const spec = computed(() => audioSpec.code ?? defaultCode())
 const on = computed({ get: () => spec.value.on, set: (v: boolean) => setCode({ on: v }) })
 const hud = computed({ get: () => spec.value.hud, set: (v: boolean) => setCode({ hud: v }) })
+const theme = computed({ get: () => spec.value.theme, set: (v: string) => setCode({ theme: v }) })
+const THEMES = CODE_THEMES.map((t) => ({ value: t.id, label: t.label }))
 const build = computed({ get: () => spec.value.build, set: (v: boolean) => setCode({ build: v }) })
 const height = computed({ get: () => spec.value.height, set: (v: number) => setCode({ height: v }) })
 // Typing time: 0 means the code finishes with the video; a time of its own can be shorter (done early) or longer (left unfinished).
@@ -74,6 +77,7 @@ async function frame(): Promise<string> {
       <ElfInput class="max-lg:h-10" :model-value="spec.file" maxlength="40" spellcheck="false" aria-label="File name" @change="onFile" />
     </label>
     <SliderField v-if="on" v-model="height" label="Panel height" :min="20" :max="50" suffix=" %" :default-value="35" />
+    <SelectField v-if="on" v-model="theme" label="Theme" :options="THEMES" />
     <SwitchField v-model="hud" label="HUD" />
     <SwitchField v-model="build" label="Build the picture" />
     <SwitchField v-model="withVideo" label="Finish with the video" />

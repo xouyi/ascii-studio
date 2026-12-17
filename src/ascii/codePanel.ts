@@ -1,15 +1,21 @@
 /** The code panel's pure model: what is typed when, which lines show, and the colouring. */
+import { DEFAULT_THEME, isTheme } from './codeThemes'
 
 /** Saved with the project. */
 /** `typing`: seconds the whole code takes to type; 0 = it finishes with the video (at TYPING_END of its length). A longer time than the video leaves the code unfinished at the end; the picture's build always follows the video, so the picture is complete either way. */
-export interface CodeSpec { on: boolean; file: string; code: string; height: number; hud: boolean; build: boolean; typing: number; sections: CodeSection[] }
-/** Which part of the picture a stretch of the code draws: from line `line` to the next section's line; box in percent of the picture. */
-export interface CodeSection { line: number; x: number; y: number; w: number; h: number; shape: 'rect' | 'ellipse'; kind: 'draw' | 'colour' }
-export interface BuildStep { x: number; y: number; w: number; h: number; shape: 'rect' | 'ellipse'; kind: 'draw' | 'colour'; p: number }
+export interface CodeSpec { on: boolean; file: string; code: string; height: number; hud: boolean; build: boolean; typing: number; theme: string; sections: CodeSection[] }
+/** A box in percent of the picture (x, y = top-left corner). */
+export interface Box { x: number; y: number; w: number; h: number }
+/** How a part appears: rows top to bottom, rise bottom to top, sweep left to right, radial from the centre, scatter in random order. */
+export type Reveal = 'rows' | 'rise' | 'sweep' | 'radial' | 'scatter'
+export const REVEALS: readonly Reveal[] = ['rows', 'rise', 'sweep', 'radial', 'scatter']
+/** Which part of the picture a stretch of the code draws: from line `line` to the next section's line; one thing may sit in up to MAX_BOXES places. */
+export interface CodeSection { line: number; boxes: Box[]; shape: 'rect' | 'ellipse'; reveal: Reveal; kind: 'draw' | 'colour' }
+export interface BuildStep { boxes: Box[]; shape: 'rect' | 'ellipse'; reveal: Reveal; kind: 'draw' | 'colour'; p: number }
 /** How far the picture is built: overall typing progress and, per section, how much of its characters are typed (both 0..1). */
 export interface BuildState { p: number; steps: BuildStep[] }
 /** The panel at one moment; lives on Settings.code for one frame, like Settings.texts. */
-export interface CodeFrame { file: string; lines: string[]; shown: number; height: number; hud: boolean; time: number; build?: BuildState }
+export interface CodeFrame { file: string; lines: string[]; shown: number; height: number; hud: boolean; time: number; theme: string; build?: BuildState }
 export type TokenKind = 'plain' | 'keyword' | 'number' | 'string' | 'comment' | 'call'
 export interface Token { text: string; kind: TokenKind }
 
@@ -19,9 +25,10 @@ export const TYPING_END = 0.92
 /** Longest typing time that can be set by hand, seconds. */
 export const MAX_TYPING = 600
 export const MAX_SECTIONS = 12
+export const MAX_BOXES = 4
 
 export function defaultCode(): CodeSpec {
-  return { on: false, file: 'sketch.ts', code: '', height: 35, hud: true, build: true, typing: 0, sections: [] }
+  return { on: false, file: 'sketch.ts', code: '', height: 35, hud: true, build: true, typing: 0, theme: DEFAULT_THEME, sections: [] }
 }
 
 export function sanitizeCode(raw: unknown): CodeSpec | null {
@@ -30,17 +37,30 @@ export function sanitizeCode(raw: unknown): CodeSpec | null {
   const file = (typeof r.file === 'string' ? r.file : '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40)
   const code = (typeof r.code === 'string' ? r.code : '').replace(/\r/g, '').replace(/\t/g, '  ').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').split('\n').slice(0, MAX_CODE_LINES).map((l) => l.slice(0, MAX_CODE_COLS)).join('\n')
   const h = typeof r.height === 'number' && Number.isFinite(r.height) ? r.height : 35
-  return { on: !!r.on, file: file || 'sketch.ts', code, height: Math.min(50, Math.max(20, h)), hud: r.hud !== false, build: r.build !== false, typing: typeof r.typing === 'number' && Number.isFinite(r.typing) ? Math.min(MAX_TYPING, Math.max(0, r.typing)) : 0, sections: sanitizeSections(r.sections, code.split('\n').length) }
+  return { on: !!r.on, file: file || 'sketch.ts', code, height: Math.min(50, Math.max(20, h)), hud: r.hud !== false, build: r.build !== false, typing: typeof r.typing === 'number' && Number.isFinite(r.typing) ? Math.min(MAX_TYPING, Math.max(0, r.typing)) : 0, theme: isTheme(r.theme) ? r.theme : DEFAULT_THEME, sections: sanitizeSections(r.sections, code.split('\n').length) }
+}
+
+function sanitizeBox(v: unknown): Box | null {
+  if (!v || typeof v !== 'object') return null
+  const o = v as Record<string, unknown>
+  if (!(['x', 'y', 'w', 'h'] as const).every((k) => typeof o[k] === 'number' && Number.isFinite(o[k]))) return null
+  const c = (n: unknown, lo: number, hi: number) => Math.min(hi, Math.max(lo, n as number))
+  const x = c(o.x, 0, 100), y = c(o.y, 0, 100)
+  return { x, y, w: Math.min(100 - x, c(o.w, 1, 100)), h: Math.min(100 - y, c(o.h, 1, 100)) }
 }
 
 function sanitizeSections(raw: unknown, lines: number): CodeSection[] {
   if (!Array.isArray(raw)) return []
-  const num = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : lo)
   const out: CodeSection[] = []
   for (const s of raw.slice(0, MAX_SECTIONS)) {
     if (!s || typeof s !== 'object') continue
-    const x = num(s.x, 0, 100), y = num(s.y, 0, 100)
-    out.push({ line: Math.round(num(s.line, 0, lines - 1)), x, y, w: Math.min(100 - x, num(s.w, 1, 100)), h: Math.min(100 - y, num(s.h, 1, 100)), shape: s.shape === 'ellipse' ? 'ellipse' : 'rect', kind: s.kind === 'colour' ? 'colour' : 'draw' })
+    // Old saved sections carry one box as x, y, w, h on the section itself.
+    const list: unknown[] = Array.isArray(s.boxes) ? s.boxes : [s]
+    const boxes = list.slice(0, MAX_BOXES).map(sanitizeBox).filter((b): b is Box => !!b)
+    if (!boxes.length) boxes.push({ x: 0, y: 0, w: 100, h: 100 })
+    const shape = s.shape === 'ellipse' ? 'ellipse' : 'rect'
+    const line = typeof s.line === 'number' && Number.isFinite(s.line) ? Math.min(lines - 1, Math.max(0, s.line)) : 0
+    out.push({ line: Math.round(line), boxes, shape, reveal: REVEALS.includes(s.reveal) ? s.reveal : shape === 'ellipse' ? 'radial' : 'rows', kind: s.kind === 'colour' ? 'colour' : 'draw' })
   }
   out.sort((a, b) => a.line - b.line)
   return out.filter((s, i) => i === 0 || s.line !== out[i - 1]!.line)
@@ -56,7 +76,7 @@ export function codeAt(spec: CodeSpec | null | undefined, t: number, end: number
   const span = spec.typing > 0 ? spec.typing : end * TYPING_END
   const p = span > 0 ? Math.min(1, time / span) : 1
   const shown = Math.round(p * total)
-  const frame: CodeFrame = { file: spec.file, lines, shown, height: spec.height, hud: spec.hud, time }
+  const frame: CodeFrame = { file: spec.file, lines, shown, height: spec.height, hud: spec.hud, time, theme: isTheme(spec.theme) ? spec.theme : DEFAULT_THEME }
   if (spec.build && lines.length) {
     const at = (line: number) => { let o = 0; for (let i = 0; i < Math.min(line, lines.length); i++) o += lines[i]!.length + 1; return Math.min(o, total) }
     const secs = spec.sections ?? []
@@ -64,8 +84,9 @@ export function codeAt(spec: CodeSpec | null | undefined, t: number, end: number
     const bp = end > 0 ? Math.min(1, time / (end * TYPING_END)) : 1
     const typed = Math.round(bp * total)
     frame.build = { p: bp, steps: secs.map((s, i) => {
-      const a = at(s.line), b = i + 1 < secs.length ? at(secs[i + 1]!.line) : total
-      return { x: s.x, y: s.y, w: s.w, h: s.h, shape: s.shape, kind: s.kind, p: Math.min(1, Math.max(0, (typed - a) / Math.max(1, b - a))) }
+      // Lines before the first section (imports, constants) count toward it.
+      const a = i === 0 ? 0 : at(s.line), b = i + 1 < secs.length ? at(secs[i + 1]!.line) : total
+      return { boxes: s.boxes, shape: s.shape, reveal: s.reveal, kind: s.kind, p: Math.min(1, Math.max(0, (typed - a) / Math.max(1, b - a))) }
     }) }
   }
   return frame
