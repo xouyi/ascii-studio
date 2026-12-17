@@ -384,7 +384,7 @@ function pushContent() {
 watch(audioSpec, pushContent, { deep: true })
 watch([originalPcm, clipPcm, timelineDuration], pushContent)
 // The look follows the sound: redraw when the rules or the analysis change while paused.
-watch(() => [audioSpec.reactive, audioSpec.lookRegions, audioSpec.fxRegions, audioSpec.textRegions], requestRender, { deep: true })
+watch(() => [audioSpec.reactive, audioSpec.lookRegions, audioSpec.fxRegions, audioSpec.textRegions, audioSpec.code], requestRender, { deep: true })
 watch(shapedEnvelopes, requestRender)
 watch(audioBlocked, (blocked) => {
   if (blocked) player.stop()

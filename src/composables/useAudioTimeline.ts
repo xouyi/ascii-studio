@@ -1,5 +1,6 @@
 import { computed, reactive, ref, shallowRef, toRaw, watch, type ComputedRef, type Ref, type ShallowRef } from 'vue'
 import type { Settings } from '../ascii/settings'
+import { codeAt, type CodeSpec } from '../ascii/codePanel'
 import {
   ANALYSIS_RATE, AudioDecodeError, MAX_CLIPS, MAX_CLIP_SECONDS, MAX_GAIN, MAX_NAME_LENGTH, MAX_RULES, REACTIVE_PRESETS,
   MIN_CLIP_DURATION, analyseAsync, audioEnd, captureAnchors, checkAudioFile, clampClip, decodeAudioFile, defaultAudioSpec, duplicateClip as duplicateClipSpec, hasAudibleSource, mixdown,
@@ -264,11 +265,12 @@ function resolveLookFx(
 
 /** `resolveLookFx` plus the caption active at t (`texts`, on a copy: the look itself never holds it). */
 function resolveSettings(
-  base: Settings, lookRegions: readonly LookRegion[], fxRegions: readonly FxRegion[], textRegions: readonly TextRegion[], shaped: ShapedFor, t: number, timelineEnd?: number,
+  base: Settings, lookRegions: readonly LookRegion[], fxRegions: readonly FxRegion[], textRegions: readonly TextRegion[], shaped: ShapedFor, t: number, timelineEnd?: number, codeSpec?: CodeSpec | null,
 ): Settings {
   const s = resolveLookFx(base, lookRegions, fxRegions, shaped, t, timelineEnd)
   const texts = textRegions.length ? overlaysAt(textRegions, t, timelineEnd) : []
-  return texts.length ? { ...s, texts } : s
+  const code = codeAt(codeSpec, t, timelineEnd ?? 0)
+  return texts.length || code ? { ...s, ...(texts.length ? { texts } : {}), ...(code ? { code } : {}) } : s
 }
 
 let shapeRaw: Envelopes | null = null
@@ -296,7 +298,7 @@ const liveShaped: ShapedFor = (sensitivity, smoothing) => {
  * for identical output.
  */
 export function effectiveSettings(settings: Settings, t: number): Settings {
-  return resolveSettings(settings, audioSpec.lookRegions, audioSpec.fxRegions, audioSpec.textRegions, liveShaped, t, liveEnd())
+  return resolveSettings(settings, audioSpec.lookRegions, audioSpec.fxRegions, audioSpec.textRegions, liveShaped, t, liveEnd(), audioSpec.code)
 }
 /** The timeline length for `toEnd` regions; undefined while it is unknown (0 during a rebuild): such regions then keep applying. */
 function liveEnd(): number | undefined {
@@ -310,10 +312,10 @@ function fxRegionsReact(): boolean {
 const fxWanted = fxRegionsReact
 /**
  * True when an export needs a per-frame look (`captureSettingsAt`): any enabled look region
- * exists, any enabled text region exists, or any enabled Audio FX region has rules.
+ * exists, any enabled text region exists, the code panel is on with code, or any enabled Audio FX region has rules.
  */
 export function timeVarying(): boolean {
-  return fxWanted() || audioSpec.lookRegions.some((r) => r.enabled) || audioSpec.textRegions.some((r) => r.enabled)
+  return fxWanted() || audioSpec.lookRegions.some((r) => r.enabled) || audioSpec.textRegions.some((r) => r.enabled) || !!codeAt(audioSpec.code, 0, 1)?.lines.length
 }
 
 const reducedMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null
@@ -326,7 +328,7 @@ const reducedMotion = typeof window !== 'undefined' && typeof window.matchMedia 
 export function previewSettings(settings: Settings, t: number): Settings {
   // Live mic on: look and text regions as usual, but liveFx with the live values IN PLACE OF the Audio FX regions.
   const s = liveOn() && liveFrame.value
-    ? modulateLayers(resolveSettings(settings, audioSpec.lookRegions, [], audioSpec.textRegions, liveShaped, t, liveEnd()), [{ spec: liveFx, env: liveFrame.value, weight: 1 }], t)
+    ? modulateLayers(resolveSettings(settings, audioSpec.lookRegions, [], audioSpec.textRegions, liveShaped, t, liveEnd(), audioSpec.code), [{ spec: liveFx, env: liveFrame.value, weight: 1 }], t)
     : effectiveSettings(settings, t)
   return reducedMotion?.matches ? calmMotion(s) : s
 }
@@ -363,6 +365,7 @@ export function captureSettingsAt(settings: Settings): (t: number) => Settings {
   const fxRegions = copy(toRaw(audioSpec.fxRegions)) as FxRegion[]
   const textRegions = copy(toRaw(audioSpec.textRegions)) as TextRegion[]
   const end = liveEnd() // frozen with the rest
+  const codeSpec = copy(toRaw(audioSpec.code ?? null))
   const raw = envelopes.value
   const shaped = new Map<string, Envelopes>()
   if (raw) {
@@ -374,7 +377,7 @@ export function captureSettingsAt(settings: Settings): (t: number) => Settings {
     }
   }
   const shapedFor: ShapedFor = (sensitivity, smoothing) => shaped.get(`${sensitivity}|${smoothing}`) ?? null
-  return (t) => resolveSettings(base, lookRegions, fxRegions, textRegions, shapedFor, t, end)
+  return (t) => resolveSettings(base, lookRegions, fxRegions, textRegions, shapedFor, t, end, codeSpec)
 }
 
 // Waveform peaks are cached per decoded buffer (weakly) and per request.

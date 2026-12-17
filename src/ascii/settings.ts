@@ -1,6 +1,7 @@
 // Settings model, presets and persistence. Framework-free.
 
 import { fontLabel, isFontReady, isUserFontId, userFontFamily } from './fonts'
+import type { CodeFrame } from './codePanel'
 import type { TextOverlay } from './textOverlay'
 
 export type ColorMode = 'color' | 'mono' | 'tint'
@@ -137,6 +138,8 @@ export interface Settings {
   fxCols?: number
   /** The text(s) on the grid at this moment (Text lane). Not a setting: only the timeline store sets it, on the per-frame copy. Never validated or saved. */
   texts?: TextOverlay[]
+  /** The code panel at this moment. Not a setting: only the timeline store sets it, on the per-frame copy. Never validated or saved. */
+  code?: CodeFrame
 }
 
 export const DEFAULT_SETTINGS: Settings = {

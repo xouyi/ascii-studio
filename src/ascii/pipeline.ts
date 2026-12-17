@@ -78,6 +78,7 @@ export function buildOptions(s: Settings, source?: { width: number; height: numb
       ...(colorFx && !monoFx ? { hue, flash, invertFlash } : {}),
       ...(zoom > 0 || shake > 0 || rgbSplit > 0 ? { fx: { zoom, shake, rgbSplit, shakeTime: s.fxTime ?? 0 } } : {}),
       ...(overlays?.length ? { overlays } : {}),
+      ...(s.code ? { code: { frame: s.code } } : {}),
       ...(finish ? { finish } : {}),
     },
   }

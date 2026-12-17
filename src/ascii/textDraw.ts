@@ -4,7 +4,7 @@
 import type { TextOverlay } from './textOverlay'
 import { textFamily } from './textStyle'
 
-type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
+export type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 export type Measure = (text: string, px: number) => number
 type LayoutIn = Pick<TextOverlay, 'text' | 'size' | 'upper' | 'align' | 'spacing' | 'lineHeight' | 'boxOn' | 'boxPad'>
 

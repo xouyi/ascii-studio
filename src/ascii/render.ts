@@ -5,6 +5,8 @@ import { EMPTY_GLYPH, type AsciiFrame } from './convert'
 import { applyColorFx, applyPixelFx, colorFxActive, releaseFxScratch, resolveFx, type FxOptions } from './fx'
 import { applyFinish, applyFinishToPixels, releaseFinish, type FinishOptions } from './finish'
 import { hexToRgb, type ColorMode } from './settings'
+import { drawCodePanel } from './codeDraw'
+import type { CodeFrame } from './codePanel'
 import { drawTexts } from './textDraw'
 import type { TextOverlay } from './textOverlay'
 import { blendWatermark } from './watermark'
@@ -45,6 +47,8 @@ export interface RenderOptions {
   fx?: FxOptions
   /** Overlay-mode texts, drawn on the finished picture (after Audio FX, before Finish overlays; see textDraw.ts). */
   overlays?: TextOverlay[]
+  /** The code panel, drawn on the finished picture right after the overlay texts. */
+  code?: { frame: CodeFrame }
   /** Finish overlays (grain, vignette, ...), drawn last on the finished picture. Absent while all are 0 (see finish.ts). */
   finish?: FinishOptions
   /**
@@ -158,6 +162,9 @@ export function maxScaleFor(frame: Pick<AsciiFrame, 'cols' | 'rows'>, o: LayoutO
   const l = layoutFor(frame, o, 1)
   return Math.max(0.1, Math.min(MAX_SIDE / l.width, MAX_SIDE / l.height))
 }
+
+/** Non-empty cells of a frame (the HUD's `letters`). */
+const countLetters = (frame: AsciiFrame) => frame.glyph.reduce((n, g) => n + (g === EMPTY_GLYPH ? 0 : 1), 0)
 
 export class Renderer {
   readonly ctx: CanvasRenderingContext2D
@@ -337,6 +344,7 @@ export class Renderer {
       ctx.putImageData(img, 0, 0)
     }
     if (o.overlays) drawTexts(ctx, W, H, o.overlays)
+    if (o.code) drawCodePanel(ctx, W, H, o.code.frame, o.fontFamily, countLetters(frame))
     if (o.finish) applyFinish(ctx, W, H, o.finish, o.transparentBg)
     return layout
   }
@@ -430,6 +438,7 @@ export class Renderer {
     const px = resolveFx(o.fx, this.layout.cellW, this.layout.cellH)
     if (px) applyPixelFx(res.data, res.width, res.height, px, hexToRgb(o.bgColor), false)
     if (o.overlays) this.textToPixels(res.data, res.width, res.height, o.overlays)
+    if (o.code) this.codeToPixels(res.data, res.width, res.height, o.code.frame, o.fontFamily, countLetters(frame))
     if (o.finish) applyFinishToPixels(res.data, res.width, res.height, o.finish)
     return res
   }
@@ -445,6 +454,19 @@ export class Renderer {
     cx.clearRect(0, 0, W, H)
     const b = drawTexts(cx, W, H, texts)
     if (b) blendWatermark(data, W, H, { x: b.x, y: b.y, width: b.w, height: b.h, data: cx.getImageData(b.x, b.y, b.w, b.h).data })
+  }
+
+  /** Same as textToPixels for the code panel. */
+  private codeToPixels(data: Uint8ClampedArray, W: number, H: number, f: CodeFrame, family: string, letters: number) {
+    const c = (this.textCanvas ??= makeCanvas())
+    if (c.width !== W || c.height !== H) {
+      c.width = W
+      c.height = H
+    }
+    const cx = c.getContext('2d', { willReadFrequently: true })!
+    cx.clearRect(0, 0, W, H)
+    const b = drawCodePanel(cx, W, H, f, family, letters)
+    blendWatermark(data, W, H, { x: b.x, y: b.y, width: b.w, height: b.h, data: cx.getImageData(b.x, b.y, b.w, b.h).data })
   }
 
   private drawPixels(frame: AsciiFrame, o: RenderOptions, scale: number): { data: Uint8ClampedArray; width: number; height: number } {
