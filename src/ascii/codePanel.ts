@@ -1,18 +1,24 @@
 /** The code panel's pure model: what is typed when, which lines show, and the colouring. */
 
 /** Saved with the project. */
-export interface CodeSpec { on: boolean; file: string; code: string; height: number; hud: boolean }
+export interface CodeSpec { on: boolean; file: string; code: string; height: number; hud: boolean; build: boolean; sections: CodeSection[] }
+/** Which part of the picture a stretch of the code draws: from line `line` to the next section's line; box in percent of the picture. */
+export interface CodeSection { line: number; x: number; y: number; w: number; h: number; shape: 'rect' | 'ellipse'; kind: 'draw' | 'colour' }
+export interface BuildStep { x: number; y: number; w: number; h: number; shape: 'rect' | 'ellipse'; kind: 'draw' | 'colour'; p: number }
+/** How far the picture is built: overall typing progress and, per section, how much of its characters are typed (both 0..1). */
+export interface BuildState { p: number; steps: BuildStep[] }
 /** The panel at one moment; lives on Settings.code for one frame, like Settings.texts. */
-export interface CodeFrame { file: string; lines: string[]; shown: number; height: number; hud: boolean; time: number }
+export interface CodeFrame { file: string; lines: string[]; shown: number; height: number; hud: boolean; time: number; build?: BuildState }
 export type TokenKind = 'plain' | 'keyword' | 'number' | 'string' | 'comment' | 'call'
 export interface Token { text: string; kind: TokenKind }
 
 export const MAX_CODE_LINES = 120
 export const MAX_CODE_COLS = 100
 export const TYPING_END = 0.92
+export const MAX_SECTIONS = 12
 
 export function defaultCode(): CodeSpec {
-  return { on: false, file: 'sketch.ts', code: '', height: 35, hud: true }
+  return { on: false, file: 'sketch.ts', code: '', height: 35, hud: true, build: true, sections: [] }
 }
 
 export function sanitizeCode(raw: unknown): CodeSpec | null {
@@ -21,7 +27,20 @@ export function sanitizeCode(raw: unknown): CodeSpec | null {
   const file = (typeof r.file === 'string' ? r.file : '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40)
   const code = (typeof r.code === 'string' ? r.code : '').replace(/\r/g, '').replace(/\t/g, '  ').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').split('\n').slice(0, MAX_CODE_LINES).map((l) => l.slice(0, MAX_CODE_COLS)).join('\n')
   const h = typeof r.height === 'number' && Number.isFinite(r.height) ? r.height : 35
-  return { on: !!r.on, file: file || 'sketch.ts', code, height: Math.min(50, Math.max(20, h)), hud: r.hud !== false }
+  return { on: !!r.on, file: file || 'sketch.ts', code, height: Math.min(50, Math.max(20, h)), hud: r.hud !== false, build: r.build !== false, sections: sanitizeSections(r.sections, code.split('\n').length) }
+}
+
+function sanitizeSections(raw: unknown, lines: number): CodeSection[] {
+  if (!Array.isArray(raw)) return []
+  const num = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : lo)
+  const out: CodeSection[] = []
+  for (const s of raw.slice(0, MAX_SECTIONS)) {
+    if (!s || typeof s !== 'object') continue
+    const x = num(s.x, 0, 100), y = num(s.y, 0, 100)
+    out.push({ line: Math.round(num(s.line, 0, lines - 1)), x, y, w: Math.min(100 - x, num(s.w, 1, 100)), h: Math.min(100 - y, num(s.h, 1, 100)), shape: s.shape === 'ellipse' ? 'ellipse' : 'rect', kind: s.kind === 'colour' ? 'colour' : 'draw' })
+  }
+  out.sort((a, b) => a.line - b.line)
+  return out.filter((s, i) => i === 0 || s.line !== out[i - 1]!.line)
 }
 
 export function codeAt(spec: CodeSpec | null | undefined, t: number, end: number): CodeFrame | null {
@@ -32,7 +51,17 @@ export function codeAt(spec: CodeSpec | null | undefined, t: number, end: number
   const total = lines.join('\n').length
   const time = Number.isFinite(t) ? Math.max(0, t) : 0
   const p = end > 0 ? Math.min(1, time / (end * TYPING_END)) : 1
-  return { file: spec.file, lines, shown: Math.round(p * total), height: spec.height, hud: spec.hud, time }
+  const shown = Math.round(p * total)
+  const frame: CodeFrame = { file: spec.file, lines, shown, height: spec.height, hud: spec.hud, time }
+  if (spec.build && lines.length) {
+    const at = (line: number) => { let o = 0; for (let i = 0; i < Math.min(line, lines.length); i++) o += lines[i]!.length + 1; return Math.min(o, total) }
+    const secs = spec.sections ?? []
+    frame.build = { p, steps: secs.map((s, i) => {
+      const a = at(s.line), b = i + 1 < secs.length ? at(secs[i + 1]!.line) : total
+      return { x: s.x, y: s.y, w: s.w, h: s.h, shape: s.shape, kind: s.kind, p: Math.min(1, Math.max(0, (shown - a) / Math.max(1, b - a))) }
+    }) }
+  }
+  return frame
 }
 
 export function visibleLines(lines: readonly string[], shown: number, rows: number): { first: number; lines: string[]; cursor: number } {

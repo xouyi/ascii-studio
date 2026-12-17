@@ -49,3 +49,24 @@ test('tokenize colours keywords, numbers, strings, comments and calls', () => {
   expect(tokenize("x = 'a b'").at(-1)).toEqual({ text: "'a b'", kind: 'string' })
   expect(tokenize('').length).toBe(0)
 })
+
+test('sections are validated and sorted', () => {
+  const sec = (o: object) => ({ line: 0, x: 0, y: 0, w: 50, h: 50, shape: 'rect', kind: 'draw', ...o })
+  const raw = { on: true, code: 'a\nb\nc', sections: [sec({ line: 2, x: 90, w: 50, shape: 'blob', kind: '?' }), sec({ line: 0 }), sec({ line: 0, x: 5 }), sec({ line: 99, w: NaN }), 7] }
+  const s = sanitizeCode(raw)!
+  expect(s.build).toBe(true)
+  expect(s.sections.map((x) => x.line)).toEqual([0, 2])
+  expect(s.sections[1]).toMatchObject({ x: 90, w: 10, shape: 'rect', kind: 'draw' })
+  expect(sanitizeCode({ ...raw, build: false })!.build).toBe(false)
+  expect(sanitizeCode({ sections: Array.from({ length: 20 }, (_, i) => sec({ line: i })), code: '\n'.repeat(30) })!.sections.length).toBe(12)
+})
+
+test('codeAt gives each section its own typing progress', () => {
+  const spec = { ...defaultCode(), on: true, code: 'abcd\nefgh', sections: [{ line: 0, x: 0, y: 0, w: 10, h: 10, shape: 'rect' as const, kind: 'draw' as const }, { line: 1, x: 0, y: 0, w: 10, h: 10, shape: 'rect' as const, kind: 'colour' as const }] }
+  const f = codeAt(spec, 0.46, 1)!
+  expect(f.shown).toBe(5)
+  expect(f.build!.steps.map((s) => s.p)).toEqual([1, 0])
+  expect(f.build!.p).toBeCloseTo(0.5)
+  expect(codeAt({ ...spec, build: false }, 0.5, 1)!.build).toBeUndefined()
+  expect(codeAt({ ...spec, code: '  ' }, 0.5, 1)!.build).toBeUndefined()
+})

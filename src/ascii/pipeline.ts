@@ -54,6 +54,7 @@ export function buildOptions(s: Settings, source?: { width: number; height: numb
       invert: s.invert,
       dither: s.dither,
       ...(texts ? { text: { overlays: texts, base: textFrom } } : {}),
+      ...(s.code?.build ? { build: s.code.build } : {}),
     },
     render: {
       ramp: texts ? [...ramp, ...textChars(texts)] : ramp,

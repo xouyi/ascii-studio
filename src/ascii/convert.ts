@@ -2,6 +2,8 @@
 
 import type { FrameSource } from './source'
 import type { DitherMode } from './settings'
+import { applyBuild } from './codeBuild'
+import type { BuildState } from './codePanel'
 import { stampTexts, type TextOverlay } from './textOverlay'
 
 export const EMPTY_GLYPH = 0xffff
@@ -36,6 +38,8 @@ export interface ConvertOptions {
   alphaThreshold?: number
   /** Texts stamped into the grid after conversion; their characters have glyph indices from `base` (the ramp length before them). */
   text?: { overlays: TextOverlay[]; base: number }
+  /** The code panel's build: hides and greys cells until the code that draws them is typed. Applied before the texts. */
+  build?: BuildState
 }
 
 export interface AsciiFrame {
@@ -282,6 +286,7 @@ export class Converter {
       }
     }
     if (o.edge) this.applyEdges(fine ?? data, fine ? 2 : 1, o)
+    if (o.build) applyBuild(f, o.build, EMPTY_GLYPH)
     if (o.text) stampTexts(f, o.text.overlays, o.text.base)
     return f
   }

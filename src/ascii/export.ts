@@ -795,10 +795,10 @@ async function encodeVideo(
   // (see `settle`); a slot whose grid was not prepared is read by seeking instead, so the result stays exact.
   let colsVary = false
   if (settingsAt) {
-    // A grid text is stamped into the converted cells (its typewriter changes them), so such frames are converted per slot like moving grids.
+    // A grid text is stamped and the code panel's build hides cells in the converted frame (both change with time), so such frames are converted per slot like moving grids.
     for (let i = 0; i < total && !colsVary; i++) {
       const st = settingsAt(slotTime(i))
-      colsVary = st.fxCols !== undefined || !!st.texts?.some((t) => t.mode === 'grid')
+      colsVary = st.fxCols !== undefined || !!st.texts?.some((t) => t.mode === 'grid') || !!st.code?.build
     }
   }
   // Converter options are plain numbers and flags, so their text tells two looks apart (and equal ones together).
@@ -942,7 +942,7 @@ async function encodeVideo(
       scanning = false
       wake()
     } else {
-      if (colsVary && useScan) plan.notes.push('The grid changes from frame to frame (columns following the sound or a grid text), so every frame is read one by one (slower).')
+      if (colsVary && useScan) plan.notes.push('The grid changes from frame to frame (columns following the sound, a grid text or the build of the code panel), so every frame is read one by one (slower).')
       for (let i = 0; i < total; i++) todo.push(i)
       for (const r of readers) lanes.push(runLane(r))
     }

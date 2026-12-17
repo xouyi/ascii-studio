@@ -17,6 +17,7 @@ const props = defineProps<{ source: FrameSource }>()
 const spec = computed(() => audioSpec.code ?? defaultCode())
 const on = computed({ get: () => spec.value.on, set: (v: boolean) => setCode({ on: v }) })
 const hud = computed({ get: () => spec.value.hud, set: (v: boolean) => setCode({ hud: v }) })
+const build = computed({ get: () => spec.value.build, set: (v: boolean) => setCode({ build: v }) })
 const height = computed({ get: () => spec.value.height, set: (v: number) => setCode({ height: v }) })
 const code = computed({ get: () => spec.value.code, set: (v: string) => setCode({ code: v }) })
 const onFile = (e: Event) => {
@@ -57,7 +58,12 @@ async function frame(): Promise<string> {
     </label>
     <SliderField v-if="on" v-model="height" label="Panel height" :min="20" :max="50" suffix=" %" :default-value="35" />
     <SwitchField v-model="hud" label="HUD" />
+    <SwitchField v-model="build" label="Build the picture" />
     <ElfTextarea v-model="code" :rows="8" class="font-mono text-xs" spellcheck="false" :aria-label="`Code (up to ${MAX_CODE_LINES} lines of ${MAX_CODE_COLS} characters)`" />
+    <p v-if="spec.sections.length" class="flex items-center justify-between text-xs text-muted-foreground">
+      {{ spec.sections.length }} parts follow the code
+      <button type="button" class="cursor-pointer underline outline-none focus-visible:ring-2 focus-visible:ring-ring" @click="setCode({ sections: [] })">Clear</button>
+    </p>
     <div class="grid min-w-0 grid-cols-2 gap-2">
       <ElfButton v-if="generating" variant="outline" class="min-w-0 max-lg:h-10" @click="cancelGenerate"><ElfSpinner size="sm" label="Writing code" />Cancel</ElfButton>
       <ElfButton v-else variant="outline" class="min-w-0 max-lg:h-10" @click="generate(frame)">Generate with AI</ElfButton>
@@ -69,7 +75,7 @@ async function frame(): Promise<string> {
           </ElfButton>
         </ElfDropdownMenuTrigger>
         <ElfDropdownMenuContent align="end">
-          <ElfDropdownMenuItem v-for="s in CODE_SAMPLES" :key="s.file" @select="setCode({ file: s.file, code: s.code, on: true })">{{ s.label }}</ElfDropdownMenuItem>
+          <ElfDropdownMenuItem v-for="s in CODE_SAMPLES" :key="s.file" @select="setCode({ file: s.file, code: s.code, sections: [], on: true })">{{ s.label }}</ElfDropdownMenuItem>
         </ElfDropdownMenuContent>
       </ElfDropdownMenu>
     </div>

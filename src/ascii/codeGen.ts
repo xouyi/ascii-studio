@@ -1,3 +1,5 @@
+import type { CodeSection } from './codePanel'
+
 export type AiProvider = 'anthropic' | 'openai'
 export interface AiConfig { provider: AiProvider; keys: Record<AiProvider, string>; models: Record<AiProvider, string> }
 
@@ -32,7 +34,19 @@ export function loadAiConfig(raw: string | null): AiConfig {
   } catch { return defaultAiConfig() }
 }
 
-export const CODE_PROMPT = 'You see one frame of a picture that will be shown as ASCII art. Write TypeScript that looks like the creative-coding program which draws THIS picture as ASCII: name the file, the functions, the constants and the comments after what is actually in the picture (its subject, shapes, colours, light, motion). 60 to 100 lines, at most 70 characters a line, two-space indent, small functions, some numeric constants, a few short comments. It never has to run; it has to read like real code. Reply with only this JSON and nothing else: {"file": "<short_snake_case>.ts", "code": "<the code>"}'
+export const CODE_PROMPT = [
+  'You see one frame of a picture that will be shown as ASCII art and "programmed" on screen: the picture is built while a person types code.',
+  'Write TypeScript that reads like the creative-coding program that draws THIS picture as ASCII, split into 5 to 9 sections in the order a person would build the picture:',
+  'first the big shapes (background, ground, the main subject\'s silhouette), then smaller parts, then one or two colour/palette sections, then details and lights.',
+  'Each section has:',
+  '- "name": a short snake_case name.',
+  '- "x", "y", "w", "h": the bounding box of the part of the picture that section draws, in percent of the picture (0-100; x and y are the top-left corner). It must really match where that thing is in the picture.',
+  '- "shape": "ellipse" for round things (a sun, a face, a ball), otherwise "rect".',
+  '- "kind": "draw" for a section that makes shapes appear, "colour" for a section about palette, colours or light (its box is the area that gets its colour).',
+  '- "code": 6 to 16 lines of TypeScript for that part: a function or a few constants named after what is actually there (its subject, shapes, colours, light, motion), at most 70 characters a line, two-space indent, a short comment or two.',
+  'All sections together are 60 to 100 lines. The code never runs; it has to read like real code and match the picture.',
+  'Reply with only this JSON and nothing else: {"file": "<short_snake_case>.ts", "sections": [{"name": "...", "x": 0, "y": 0, "w": 100, "h": 100, "shape": "rect", "kind": "draw", "code": "..."}]}',
+].join('\n')
 
 const DECLINED = 'The provider declined this picture.'
 
@@ -71,13 +85,27 @@ export function wasRefused(provider: AiProvider, json: unknown): boolean {
   return typeof r === 'string' && r.length > 0
 }
 
-export function parseCode(text: string): { file: string; code: string } | null {
+export interface GeneratedCode { file: string; code: string; sections: CodeSection[] }
+
+export function parseCode(text: string): GeneratedCode | null {
   const a = text.indexOf('{'), b = text.lastIndexOf('}')
   if (a < 0 || b <= a) return null
   try {
     const o = JSON.parse(text.slice(a, b + 1))
-    if (typeof o?.file !== 'string' || !o.file.trim() || typeof o.code !== 'string' || !o.code.trim()) return null
-    return { file: o.file, code: o.code }
+    if (typeof o?.file !== 'string' || !o.file.trim()) return null
+    if (!Array.isArray(o.sections)) return typeof o.code === 'string' && o.code.trim() ? { file: o.file, code: o.code, sections: [] } : null
+    const parts: string[] = []
+    const sections: CodeSection[] = []
+    let line = 0
+    for (const s of o.sections) {
+      if (typeof s?.code !== 'string' || !s.code.trim()) continue
+      const code = s.code.replace(/\s+$/, '')
+      const box = ['x', 'y', 'w', 'h'].every((k) => typeof s[k] === 'number' && Number.isFinite(s[k]))
+      sections.push({ line, x: box ? s.x : 0, y: box ? s.y : 0, w: box ? s.w : 100, h: box ? s.h : 100, shape: s.shape === 'ellipse' ? 'ellipse' : 'rect', kind: s.kind === 'colour' ? 'colour' : 'draw' })
+      parts.push(code)
+      line += code.split('\n').length + 1
+    }
+    return parts.length ? { file: o.file, code: parts.join('\n\n'), sections } : null
   } catch { return null }
 }
 
@@ -88,7 +116,7 @@ export function errorText(status: number): string {
   return 'The provider had an error. Try again.'
 }
 
-export async function generateCode(cfg: AiRequest, jpegBase64: string, signal?: AbortSignal): Promise<{ file: string; code: string }> {
+export async function generateCode(cfg: AiRequest, jpegBase64: string, signal?: AbortSignal): Promise<GeneratedCode> {
   const { url, init } = buildRequest(cfg, jpegBase64)
   let res: Response
   try { res = await fetch(url, { ...init, signal }) } catch (e) {

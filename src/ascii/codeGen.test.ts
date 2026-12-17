@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { buildRequest, errorText, parseCode, readReply } from './codeGen'
 
 test('parseCode reads plain JSON, fenced JSON and JSON inside prose', () => {
-  const want = { file: 'rt_tree.ts', code: 'const a = 1' }
+  const want = { file: 'rt_tree.ts', code: 'const a = 1', sections: [] }
   expect(parseCode('{"file":"rt_tree.ts","code":"const a = 1"}')).toEqual(want)
   expect(parseCode('```json\n{"file":"rt_tree.ts","code":"const a = 1"}\n```')).toEqual(want)
   expect(parseCode('Here you go: {"file":"rt_tree.ts","code":"const a = 1"} enjoy')).toEqual(want)
@@ -12,6 +12,24 @@ test('parseCode rejects what it cannot use', () => {
   expect(parseCode('{"file":"a.ts"}')).toBeNull()
   expect(parseCode('{"file":"a.ts","code":"   "}')).toBeNull()
   expect(parseCode('{"file":"a.ts","code":"cut off')).toBeNull()
+})
+test('parseCode joins sections and gives each its line', () => {
+  const reply = JSON.stringify({ file: 'sun.ts', sections: [
+    { name: 'sky', x: 0, y: 0, w: 100, h: 60, shape: 'rect', kind: 'draw', code: 'const a = 1\nconst b = 2\n' },
+    { name: 'junk', x: 0, y: 0, w: 1, h: 1, code: '  ' },
+    { name: 'sun', x: 40, y: 10, w: 20, h: 20, shape: 'ellipse', kind: 'colour', code: 'const c = 3' },
+    { name: 'odd', x: 'a', y: 5, w: 1, h: 1, shape: 'star', kind: 'x', code: 'let d' },
+  ] })
+  const out = parseCode(`ok ${reply}`)!
+  expect(out.code).toBe('const a = 1\nconst b = 2\n\nconst c = 3\n\nlet d')
+  expect(out.sections.map((s) => s.line)).toEqual([0, 3, 5])
+  expect(out.sections[1]).toEqual({ line: 3, x: 40, y: 10, w: 20, h: 20, shape: 'ellipse', kind: 'colour' })
+  expect(out.sections[2]).toEqual({ line: 5, x: 0, y: 0, w: 100, h: 100, shape: 'rect', kind: 'draw' })
+  expect(out.code.split('\n')[out.sections[1]!.line]).toBe('const c = 3')
+})
+test('parseCode needs usable code in at least one section', () => {
+  expect(parseCode('{"file":"a.ts","sections":[{"x":1,"code":""},5,null]}')).toBeNull()
+  expect(parseCode('{"file":"a.ts","sections":[]}')).toBeNull()
 })
 test('the key goes only to the provider, in a header', () => {
   const a = buildRequest({ provider: 'anthropic', key: 'KEY-A', model: 'm' }, 'AAAA')
