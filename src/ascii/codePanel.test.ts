@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { TYPING_END, codeAt, defaultCode, hasParts, isAiCode, sanitizeCode, tokenize, visibleLines } from './codePanel'
+import { MAX_BOXES, MIN_BOX, TYPING_END, addBox, moveBox, patchSection, primaryAction, removeBox, resizeBox, codeAt, defaultCode, hasParts, isAiCode, sanitizeCode, tokenize, visibleLines } from './codePanel'
 
 const spec = { ...defaultCode(), on: true, code: 'ab\ncd' } // 5 characters with the newline
 
@@ -153,4 +153,34 @@ test('section names and the kept AI result are validated', () => {
   expect(isAiCode({ ...s, code: 'a' })).toBe(false)
   for (const ai of [null, 5, {}, { code: 3 }, { code: '  ' }]) expect(sanitizeCode({ ai })!.ai).toBeNull()
   expect(sanitizeCode({})!.ai).toBeNull()
+})
+
+test('primaryAction: generate, regenerate, use the kept AI code', () => {
+  const ai = { file: 'a.ts', code: 'x', sections: [], model: 'm', at: 1 }
+  expect(primaryAction(defaultCode())).toBe('generate')
+  expect(primaryAction({ ...defaultCode(), code: 'x', ai })).toBe('regenerate')
+  expect(primaryAction({ ...defaultCode(), code: 'edited', ai })).toBe('use-ai')
+})
+
+test('box editing: move and resize stay inside the picture and keep a minimum size', () => {
+  const b = { x: 10, y: 10, w: 20, h: 20 }
+  expect(moveBox(b, -50, 90)).toEqual({ x: 0, y: 80, w: 20, h: 20 })
+  expect(resizeBox(b, 'se', 500, 500)).toEqual({ x: 10, y: 10, w: 90, h: 90 })
+  expect(resizeBox(b, 'nw', -50, -50)).toEqual({ x: 0, y: 0, w: 30, h: 30 })
+  expect(resizeBox(b, 'se', -50, -50)).toEqual({ x: 10, y: 10, w: MIN_BOX, h: MIN_BOX })
+  expect(resizeBox(b, 'nw', 50, 50)).toEqual({ x: 28, y: 28, w: MIN_BOX, h: MIN_BOX })
+  expect(resizeBox(b, 'ne', 5, -5)).toEqual({ x: 10, y: 5, w: 25, h: 25 })
+})
+
+test('box editing: add up to MAX_BOXES, never remove the last, never edit in place', () => {
+  let boxes = [{ x: 0, y: 0, w: 100, h: 100 }]
+  expect(removeBox(boxes, 0)).toBe(boxes)
+  for (let i = 0; i < 10; i++) boxes = addBox(boxes)
+  expect(boxes.length).toBe(MAX_BOXES)
+  expect(boxes[1]).toEqual({ x: 40, y: 40, w: 20, h: 20 })
+  expect(removeBox(boxes, 1).length).toBe(MAX_BOXES - 1)
+  const secs = sanitizeCode({ code: 'a\nb', sections: [{ line: 0 }, { line: 1 }] })!.sections
+  const next = patchSection(secs, 1, { on: false })
+  expect(next[1]!.on).toBe(false)
+  expect(secs[1]!.on).toBe(true)
 })

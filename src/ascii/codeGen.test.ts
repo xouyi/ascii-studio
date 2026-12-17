@@ -94,18 +94,21 @@ import { loadAiConfig, wasRefused, defaultAiConfig, DEFAULT_MODELS as MODELS } f
 test('loadAiConfig: junk, wrong types and unknown providers fall back', () => {
   for (const raw of [null, '', 'nope', '[]', '{}', '{"provider":"gemini","key":"k","model":"m"}']) expect(loadAiConfig(raw)).toEqual(defaultAiConfig())
   const bad = loadAiConfig('{"provider":"openai","keys":{"openai":5,"anthropic":"a"},"models":{"openai":{}}}')
-  expect(bad).toEqual({ provider: 'openai', keys: { anthropic: 'a', openai: '' }, models: { ...MODELS } })
+  expect(bad).toEqual({ provider: 'openai', keys: { anthropic: 'a', openai: '' }, models: { ...MODELS }, parts: false })
   expect(loadAiConfig(JSON.stringify({ provider: 'openai', keys: { openai: 'k'.repeat(301) }, models: { openai: 'm' } })).keys.openai).toBe('')
 })
 
 test('loadAiConfig: a valid record round-trips', () => {
-  const c = { provider: 'openai' as const, keys: { anthropic: 'sk-ant', openai: 'sk-test' }, models: { anthropic: 'x', openai: 'my-model' } }
+  const c = { provider: 'openai' as const, keys: { anthropic: 'sk-ant', openai: 'sk-test' }, models: { anthropic: 'x', openai: 'my-model' }, parts: true }
   expect(loadAiConfig(JSON.stringify(c))).toEqual(c)
+  expect(loadAiConfig(JSON.stringify({ ...c, parts: 'yes' })).parts).toBe(false)
+  const { parts: _, ...old } = c
+  expect(loadAiConfig(JSON.stringify(old)).parts).toBe(false)
 })
 
 test('loadAiConfig: the old one-key shape moves under its own provider only', () => {
   const c = loadAiConfig('{"provider":"anthropic","key":"sk-ant","model":"old-model"}')
-  expect(c).toEqual({ provider: 'anthropic', keys: { anthropic: 'sk-ant', openai: '' }, models: { anthropic: 'old-model', openai: MODELS.openai } })
+  expect(c).toEqual({ provider: 'anthropic', keys: { anthropic: 'sk-ant', openai: '' }, models: { anthropic: 'old-model', openai: MODELS.openai }, parts: false })
 })
 
 test('switching provider never exposes the other provider\'s key', () => {

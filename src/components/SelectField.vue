@@ -4,7 +4,7 @@ import { ElfLabel, ElfSelect, ElfSelectContent, ElfSelectItem, ElfSelectTrigger,
 import HintButton from './HintButton.vue'
 
 const model = defineModel<string>({ required: true })
-defineProps<{ label: string; options: { value: string; label: string }[]; hint?: string }>()
+defineProps<{ label: string; options: { value: string; label: string; disabled?: boolean }[]; hint?: string }>()
 const id = useId()
 </script>
 
@@ -19,7 +19,7 @@ const id = useId()
         <ElfSelectValue />
       </ElfSelectTrigger>
       <ElfSelectContent>
-        <ElfSelectItem v-for="o in options" :key="o.value" :value="o.value">{{ o.label }}</ElfSelectItem>
+        <ElfSelectItem v-for="o in options" :key="o.value" :value="o.value" :disabled="o.disabled">{{ o.label }}</ElfSelectItem>
       </ElfSelectContent>
     </ElfSelect>
   </div>

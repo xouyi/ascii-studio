@@ -21,6 +21,8 @@ import {
   type Rect,
 } from '../ascii/edit'
 import SizeSelect from './SizeSelect.vue'
+import PartBoxes from './PartBoxes.vue'
+import { selectedPart } from '../composables/useCodePanel'
 import TextBox from './TextBox.vue'
 import PortalLayer from './PortalLayer.vue'
 import * as handTracker from '../ascii/handTracker'
@@ -224,6 +226,8 @@ const textBoxRegion = computed(() => {
   const shown = !fullscreen.value && !showOriginal.value && !cropMode.value && !locked.value && !qrActive.value && frame.value.w > 0
   return r && r.mode === 'overlay' && shown && t >= r.start && t <= effectiveRegionEnd(r) ? r : null
 })
+/** The selected part's boxes of the code panel show on the preview (never in full screen, compare, crop or an export). */
+const partBoxesShown = computed(() => selectedPart.value !== null && !!audioSpec.code?.on && !fullscreen.value && !comparing.value && !showOriginal.value && !cropMode.value && !locked.value && !qrActive.value && !props.source.live && frame.value.w > 0)
 const pct = (v: number) => `${v * 100}%`
 const rectStyle = computed(() => ({ left: pct(draft.value.x), top: pct(draft.value.y), width: pct(draft.value.w), height: pct(draft.value.h) }))
 function handleStyle(h: CropHandle) {
@@ -1084,6 +1088,7 @@ function fmt(t: number): string {
         </button>
       </div>
       <PortalLayer v-if="portalShown" ref="portalLayer" :source="source" :w="frame.w" :h="frame.h" :color="portalColor" />
+      <PartBoxes v-if="partBoxesShown" :w="frame.w" :h="frame.h" />
       <TextBox v-if="textBoxRegion" :region="textBoxRegion" :w="frame.w" :h="frame.h" />
       <div v-if="!fullscreen" class="pointer-events-none absolute inset-0 m-auto rounded-xl border border-border" :style="{ width: `${frame.w}px`, height: `${frame.h}px` }" aria-hidden="true" />
       <div class="pointer-events-none absolute inset-0 bg-foreground/25 transition-opacity duration-150 motion-reduce:hidden" :class="flash ? 'opacity-100' : 'opacity-0'" aria-hidden="true" />

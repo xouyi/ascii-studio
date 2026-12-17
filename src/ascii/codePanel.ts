@@ -64,6 +64,33 @@ export const isAiCode = (spec: CodeSpec): boolean => spec.ai !== null && spec.co
 /** At least one section that is on and has a box. */
 export const hasParts = (spec: CodeSpec): boolean => (spec.sections ?? []).some((s) => s.on && s.boxes.length > 0)
 
+/** What the main button of the source row does: write code, ask again for it, or take the kept AI code back. */
+export const primaryAction = (spec: CodeSpec): 'generate' | 'regenerate' | 'use-ai' => (spec.ai === null ? 'generate' : isAiCode(spec) ? 'regenerate' : 'use-ai')
+
+/** A part's name as the model's answer is cleaned: no control characters, trimmed, at most 24 characters. */
+export const cleanName = (s: string): string => s.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 24)
+
+export type Corner = 'nw' | 'ne' | 'sw' | 'se'
+export const MIN_BOX = 2
+const clampN = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n))
+/** Moves a box by dx, dy percent, keeping it inside the picture. */
+export const moveBox = (b: Box, dx: number, dy: number): Box => ({ ...b, x: clampN(b.x + dx, 0, 100 - b.w), y: clampN(b.y + dy, 0, 100 - b.h) })
+/** Drags one corner by dx, dy percent; the opposite corner stays, the box stays inside the picture and at least MIN_BOX wide and high. */
+export function resizeBox(b: Box, corner: Corner, dx: number, dy: number): Box {
+  let x0 = b.x, y0 = b.y, x1 = b.x + b.w, y1 = b.y + b.h
+  if (corner.includes('w')) x0 = clampN(x0 + dx, 0, x1 - MIN_BOX)
+  else x1 = clampN(x1 + dx, x0 + MIN_BOX, 100)
+  if (corner.includes('n')) y0 = clampN(y0 + dy, 0, y1 - MIN_BOX)
+  else y1 = clampN(y1 + dy, y0 + MIN_BOX, 100)
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+}
+/** A new 20 x 20 % box in the middle of the picture, or the same list when the part has MAX_BOXES already. */
+export const addBox = (boxes: Box[]): Box[] => (boxes.length >= MAX_BOXES ? boxes : [...boxes, { x: 40, y: 40, w: 20, h: 20 }])
+/** Without box i; the last box is never removed. */
+export const removeBox = (boxes: Box[], i: number): Box[] => (boxes.length <= 1 ? boxes : boxes.filter((_, k) => k !== i))
+/** A fresh sections list with section i changed (never edits the list it is given). */
+export const patchSection = (sections: CodeSection[], i: number, patch: Partial<CodeSection>): CodeSection[] => sections.map((s, k) => (k === i ? { ...s, ...patch } : s))
+
 function sanitizeBox(v: unknown): Box | null {
   if (!v || typeof v !== 'object') return null
   const o = v as Record<string, unknown>
