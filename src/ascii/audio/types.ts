@@ -1,5 +1,6 @@
 // Audio model shared by the mixer, the analyser, the reactive modulator and the UI. Framework-free:
 // no DOM, no Web Audio, nothing touched at module load, so it runs under Bun.
+import { sanitizeCode, type CodeSpec } from '../codePanel'
 import { sanitizeFxRegions, sanitizeLookRegions, sanitizeTextRegions, type FxRegion, type LookRegion, type TextRegion } from '../regions'
 
 /** Planar float PCM, samples in -1..1. 1 or 2 channels of equal length. */
@@ -133,6 +134,8 @@ export interface AudioSpec {
   fxRegions: FxRegion[]
   /** Captions written into the grid (never overlap, sorted by start). Absent in old saves = []. */
   textRegions: TextRegion[]
+  /** The code panel over the bottom of the picture. Absent in old saves = null. */
+  code: CodeSpec | null
 }
 
 export function defaultAudioSpec(): AudioSpec {
@@ -144,6 +147,7 @@ export function defaultAudioSpec(): AudioSpec {
     lookRegions: [],
     fxRegions: [],
     textRegions: [],
+    code: null,
   }
 }
 
@@ -235,6 +239,7 @@ export function sanitizeAudioSpec(data: unknown): AudioSpec {
   out.lookRegions = sanitizeLookRegions(data.lookRegions)
   out.fxRegions = sanitizeFxRegions(data.fxRegions)
   out.textRegions = sanitizeTextRegions(data.textRegions)
+  out.code = sanitizeCode(data.code)
   return out
 }
 

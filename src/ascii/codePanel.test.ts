@@ -1,0 +1,48 @@
+import { expect, test } from 'bun:test'
+import { TYPING_END, codeAt, defaultCode, sanitizeCode, tokenize, visibleLines } from './codePanel'
+
+const spec = { ...defaultCode(), on: true, code: 'ab\ncd' } // 5 characters with the newline
+
+test('codeAt is off when the spec is off or missing', () => {
+  expect(codeAt(null, 1, 10)).toBeNull()
+  expect(codeAt({ ...spec, on: false }, 1, 10)).toBeNull()
+})
+test('codeAt types the code over 92 % of the timeline', () => {
+  expect(codeAt(spec, 0, 10)!.shown).toBe(0)
+  expect(codeAt(spec, 10 * TYPING_END, 10)!.shown).toBe(5)
+  expect(codeAt(spec, 10, 10)!.shown).toBe(5)
+  expect(codeAt(spec, 10 * TYPING_END * 0.4, 10)!.shown).toBe(2)
+})
+test('codeAt survives a zero length and odd times', () => {
+  expect(codeAt(spec, 3, 0)!.shown).toBe(5)
+  expect(codeAt(spec, NaN, 10)!.shown).toBe(0)
+  expect(codeAt(spec, -1, 10)!.shown).toBe(0)
+})
+test('codeAt with empty code has no lines', () => {
+  expect(codeAt({ ...spec, code: '  \n ' }, 1, 10)!.lines).toEqual([])
+})
+test('visibleLines keeps the typed line last and cuts it at the cursor', () => {
+  const v = visibleLines(['one', 'two', 'three'], 6, 2) // 'one\ntw'
+  expect(v).toEqual({ first: 0, lines: ['one', 'tw'], cursor: 1 })
+  const w = visibleLines(['one', 'two', 'three'], 13, 2) // everything
+  expect(w).toEqual({ first: 1, lines: ['two', 'three'], cursor: 1 })
+})
+test('sanitizeCode clamps what a project file may carry', () => {
+  const s = sanitizeCode({ on: 1, file: 'a'.repeat(200), code: 'x\n'.repeat(500), height: 900, hud: 'no' })!
+  expect(s.on).toBe(true)
+  expect(s.file.length).toBeLessThanOrEqual(40)
+  expect(s.code.split('\n').length).toBeLessThanOrEqual(120)
+  expect(s.height).toBe(50)
+  expect(s.hud).toBe(true) // anything but false is on
+  expect(sanitizeCode('nope')).toBeNull()
+})
+test('tokenize colours keywords, numbers, strings, comments and calls', () => {
+  expect(tokenize('const a = rand(0.5) // hi').filter((t) => t.kind !== 'plain')).toEqual([
+    { text: 'const', kind: 'keyword' },
+    { text: 'rand', kind: 'call' },
+    { text: '0.5', kind: 'number' },
+    { text: '// hi', kind: 'comment' },
+  ])
+  expect(tokenize("x = 'a b'").at(-1)).toEqual({ text: "'a b'", kind: 'string' })
+  expect(tokenize('').length).toBe(0)
+})

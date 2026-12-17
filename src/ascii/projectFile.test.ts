@@ -16,3 +16,10 @@ test('builds a new project from its entries', () => {
   expect(main?.size).toBe(3)
   expect(() => buildImport(json, new Map(), 'p_new', 5)).toThrow()
 })
+
+test('a project keeps its code panel', () => {
+  const code = { on: true, file: 'a.ts', code: 'x', height: 35, hud: true }
+  const json = JSON.stringify({ app: 'ascii-studio', version: 1, name: 'x.png', kind: 'image', fileType: 'image/png', audio: { code } })
+  const { project } = buildImport(json, new Map([['file', new Blob(['abc'])]]), 'p_new', 5)
+  expect(project.audio?.code).toEqual(code)
+})
