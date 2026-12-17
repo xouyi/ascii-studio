@@ -1,4 +1,4 @@
-import { MAX_BOXES, cleanName, REVEALS, type Box, type CodeSection } from './codePanel'
+import { MAX_BOXES, MAX_CODE_LINES, cleanName, REVEALS, type Box, type CodeSection } from './codePanel'
 
 export type AiProvider = 'anthropic' | 'openai'
 export interface AiConfig { provider: AiProvider; keys: Record<AiProvider, string>; models: Record<AiProvider, string>; parts: boolean }
@@ -53,31 +53,31 @@ export function loadAiConfig(raw: string | null): AiConfig {
 /** Percent between the grid lines the UI draws on the frame it sends with PARTS_PROMPT. */
 export const GRID_STEP = 10
 
-const CODE_RULES = [
+const codeRules = (position: string) => [
   'You see one frame of a picture that will be shown as ASCII art. Next to it a person types code on screen, so the code has to read like the real creative-coding program that draws THIS picture as ASCII.',
-  'Write TypeScript for it. First look at the picture and list its real, distinct things (for a night scene: sky, moon, hills, house, windows and light, trees, snow or ground, stars). Then return 6 to 10 named sections, in the order a person would build the scene: the background first, then the large shapes back to front, then the main subject, then its parts, then small things and lights last.',
+  'Write TypeScript for it. First look at the picture and list its real, distinct things (for a night scene: sky, moon, hills, house, windows and light, trees, snow or ground, stars). Do not write your list or any explanation; the list is only for you. Then return 6 to 10 named sections, in the order a person would build the scene: the background first, then the large shapes back to front, then the main subject, then its parts, then small things and lights last.',
   'Each section has:',
   '- "name": snake_case, the thing it draws.',
-  '- "code": 6 to 14 lines of TypeScript: a function named after the thing; numeric constants that plausibly describe it (position and size as fractions of the picture, estimated by eye, e.g. const MOON = { x: 0.78, y: 0.16, r: 0.07 }); the characters or the hex colour it would use (a ramp string, a hex colour that matches the picture); a loop or a distance test that would produce that shape. At most 70 characters a line, two-space indent, a short comment where a person would write one.',
+  `- "code": 8 to 12 lines of TypeScript: a function named after the thing; numeric constants that plausibly describe it (${position}); the characters or the hex colour it would use (a ramp string, a hex colour that matches the picture); a loop or a distance test that would produce that shape. At most 70 characters a line, two-space indent, a short comment where a person would write one.`,
   'The first section\'s code may start with two or three shared lines (grid size, a ramp, a put(x, y, ch) helper) that later sections call, so the whole thing reads as one program.',
-  'All sections together are 70 to 100 lines. The code never runs; it has to read like real code and match the picture.',
+  'All sections together are 70 to 100 lines, never more than 105 counting one blank line between sections. The code never runs; it has to read like real code and match the picture.',
 ]
 
 export const CODE_PROMPT = [
-  ...CODE_RULES,
+  ...codeRules('position and size as fractions of the picture, estimated by eye, e.g. const MOON = { x: 0.78, y: 0.16, r: 0.07 }'),
   'Reply with only this JSON and nothing else: {"file": "<short_snake_case>.ts", "sections": [{"name": "...", "code": "..."}]}',
 ].join('\n')
 
 export const PARTS_PROMPT = [
-  ...CODE_RULES,
+  ...codeRules('position and size as fractions of the picture'),
   `The picture has a thin grid drawn over it: a line every ${GRID_STEP} % with the percent written along the top and left edges. Use it to read positions exactly. Do not describe the grid in the code.`,
+  'Read x and w on the numbers along the top and y and h on the numbers along the left; give whole percents. Each edge of a box touches the outermost pixels of the thing, with no margin. If one box would cover empty space between two instances, use separate boxes (up to 4). A thing smaller than 3 % still gets a box of at least 3 x 3.',
   'Each section also has:',
-  '- "boxes": 1 to 4 tight bounding boxes {"x", "y", "w", "h"} in percent of the picture (x and y are the top-left corner), read from the grid, around where that thing REALLY is. Give separate boxes for separate instances: a tree on the left and one on the right are two boxes of one "trees" section. The FIRST section is the background and its box is the whole picture {"x": 0, "y": 0, "w": 100, "h": 100}; every other box must be tight around the thing, never the whole picture.',
-  '- "shape": "ellipse" for round things, otherwise "rect".',
+  '- "boxes": 1 to 4 tight bounding boxes {"x", "y", "w", "h"} in percent of the picture (x and y are the top-left corner), around where that thing REALLY is. Give separate boxes for separate instances: a tree on the left and one on the right are two boxes of one "trees" section. The FIRST section is the background and its box is the whole picture {"x": 0, "y": 0, "w": 100, "h": 100}; every other box must be tight around the thing, never the whole picture.',
+  '- "shape": "ellipse" or "rect". Use "ellipse" only when the thing looks round in the picture; its box is the bounding box of that round shape.',
   '- "reveal": how it appears while built. "rise" for things that grow from the ground (trees, buildings, hills), "radial" for round or glowing things (sun, moon, lamps), "sweep" for flat wide things (ground, water, horizon), "scatter" for many small things (stars, snow, lights), "rows" otherwise.',
-  '- "kind": "draw" (almost always), or "colour" only for a separate lighting pass over an area.',
-  'The constants in each section\'s code must agree with that section\'s boxes.',
-  'Reply with only this JSON and nothing else: {"file": "<short_snake_case>.ts", "sections": [{"name": "...", "boxes": [{"x": 0, "y": 0, "w": 100, "h": 100}], "shape": "rect", "reveal": "rows", "kind": "draw", "code": "..."}]}',
+  'In each section\'s code, the position and size constants are that section\'s first box divided by 100 (for example a box {x: 70, y: 10, w: 14, h: 12} gives const MOON = { x: 0.77, y: 0.16, r: 0.07 } as its centre and half-size), so the code and the box agree.',
+  'Reply with only this JSON and nothing else: {"file": "<short_snake_case>.ts", "sections": [{"name": "...", "boxes": [{"x": 0, "y": 0, "w": 100, "h": 100}], "shape": "rect", "reveal": "rows", "code": "..."}]}',
 ].join('\n')
 
 const DECLINED = 'The provider declined this picture.'
@@ -120,6 +120,8 @@ export function wasRefused(provider: AiProvider, json: unknown): boolean {
 
 export interface Generated { file: string; code: string; sections: CodeSection[] }
 
+/** Area in percent of the picture's square (out of 10000) that a box really covers once clamped to the picture. */
+const clipped = (b: Box) => Math.max(0, Math.min(100, b.x + b.w) - Math.max(0, b.x)) * Math.max(0, Math.min(100, b.y + b.h) - Math.max(0, b.y))
 const isBox = (b: any): b is Box => !!b && ['x', 'y', 'w', 'h'].every((k) => typeof b[k] === 'number' && Number.isFinite(b[k]))
 
 /** Sections come back only when the reply gave them boxes (the code-only reply therefore has none). */
@@ -135,10 +137,13 @@ export function parseCode(text: string): Generated | null {
     let line = 0
     for (const s of o.sections) {
       if (typeof s?.code !== 'string' || !s.code.trim()) continue
-      const code = s.code.replace(/\s+$/, '')
+      let code = s.code.replace(/\s+$/, '')
+      const n = code.split('\n').length
+      if (parts.length && line + n > MAX_CODE_LINES) break // whole sections only; the first one is cut to the limit
+      if (!parts.length && n > MAX_CODE_LINES) code = code.split('\n').slice(0, MAX_CODE_LINES).join('\n')
       const boxes = (Array.isArray(s.boxes) ? s.boxes : [s]).slice(0, MAX_BOXES).filter(isBox).map(({ x, y, w, h }: Box) => ({ x, y, w, h }))
       // A section that is not the first and whose only box is most of the picture was not localised: it would swallow everything.
-      const swallows = parts.length > 0 && boxes.length === 1 && boxes[0]!.w * boxes[0]!.h > 7000
+      const swallows = parts.length > 0 && boxes.length === 1 && clipped(boxes[0]!) > 7000
       if (boxes.length && !swallows) {
         const shape = s.shape === 'ellipse' ? 'ellipse' : 'rect'
         const name = cleanName(typeof s.name === 'string' ? s.name : '') || `part_${parts.length + 1}`

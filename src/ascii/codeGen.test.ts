@@ -46,6 +46,23 @@ test('parseCode: a later section whose only box is most of the picture loses its
   expect(out.sections.map((s) => s.name)).toEqual(['sky', 'wide', 'house'])
   expect(out.sections[2]!.line).toBe(6)
 })
+test('parseCode keeps whole sections within the line limit', () => {
+  const sec = (i: number) => ({ name: `s${i}`, boxes: [{ x: 5, y: 5, w: 20, h: 20 }], code: Array.from({ length: 14 }, (_, k) => `l${i}_${k}`).join('\n') })
+  const out = parseCode(JSON.stringify({ file: 'a.ts', sections: Array.from({ length: 10 }, (_, i) => sec(i)) }))!
+  const lines = out.code.split('\n')
+  expect(lines.length).toBeLessThanOrEqual(120)
+  expect(out.sections.length).toBe(8)
+  expect(new Set(out.sections.map((s) => s.line)).size).toBe(8)
+  out.sections.forEach((s, i) => expect(lines[s.line]).toBe(`l${i}_0`))
+  expect(lines[lines.length - 1]).toBe('l7_13')
+  const big = parseCode(JSON.stringify({ file: 'a.ts', sections: [{ name: 'a', boxes: [{ x: 0, y: 0, w: 100, h: 100 }], code: Array(200).fill('x').join('\n') }, { name: 'b', boxes: [{ x: 1, y: 1, w: 5, h: 5 }], code: 'y' }] }))!
+  expect(big.code.split('\n').length).toBe(120)
+  expect(big.sections.length).toBe(1)
+})
+test('parseCode measures a box clamped to the picture', () => {
+  const out = parseCode(JSON.stringify({ file: 'a.ts', sections: [{ name: 'a', boxes: [{ x: 0, y: 0, w: 100, h: 100 }], code: 'a' }, { name: 'wide', boxes: [{ x: 50, y: 0, w: 200, h: 50 }], code: 'b' }] }))!
+  expect(out.sections.map((s) => s.name)).toEqual(['a', 'wide'])
+})
 test('both prompts name their JSON shape; the grid prompt names the grid step', () => {
   expect(CODE_PROMPT).toContain('"sections"')
   expect(CODE_PROMPT).not.toContain('"boxes"')
@@ -53,6 +70,10 @@ test('both prompts name their JSON shape; the grid prompt names the grid step', 
   expect(PARTS_PROMPT).toContain('"reveal"')
   expect(PARTS_PROMPT).toContain(`every ${GRID_STEP} %`)
   expect(GRID_STEP).toBe(10)
+  expect(CODE_PROMPT).toContain('estimated by eye')
+  expect(PARTS_PROMPT).not.toContain('estimated by eye')
+  expect(PARTS_PROMPT).not.toContain('"colour"')
+  for (const p of [CODE_PROMPT, PARTS_PROMPT]) { expect(p).toContain('8 to 12 lines'); expect(p).toContain('the list is only for you') }
   expect(String(buildRequest({ provider: 'openai', key: 'k', model: 'm' }, 'A', true).init.body)).toContain('thin grid')
   expect(String(buildRequest({ provider: 'anthropic', key: 'k', model: 'm' }, 'A').init.body)).not.toContain('thin grid')
 })

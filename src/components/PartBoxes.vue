@@ -29,6 +29,7 @@ function write(partIdx: number, idx: number, box: Box) {
   setCode({ sections: patchSection(sections, partIdx, { boxes: s.boxes.map((b, k) => (k === idx ? box : b)) }) })
 }
 const { begin, move, up, cancel, lost } = usePointerDrag<Drag>({
+  threshold: () => 0, // the shared dead zone only looks at X, which would block a straight vertical drag
   apply: (d) => {
     const dx = ((d.lastX - d.x0) / d.rect.w) * 100
     const dy = ((d.lastY - d.y0) / d.rect.h) * 100

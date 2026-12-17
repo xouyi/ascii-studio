@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, watch, onMounted } from 'vue'
+import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { ElfInput, ElfLabel } from '@xouyi/elfui'
 import { MODEL_OPTIONS, type AiProvider } from '../ascii/codeGen'
 import type { FrameSource } from '../ascii/source'
+import { transport } from '../composables/useAudioTimeline'
 import { aiConfig } from '../composables/useCodePanel'
 import { codeFrame } from './codeFrame'
 import SelectField from './SelectField.vue'
@@ -42,6 +43,10 @@ function draw() {
 }
 watch(() => [props.open, parts.value, props.source] as const, () => requestAnimationFrame(draw))
 onMounted(() => requestAnimationFrame(draw))
+// The playhead moved by hand: the frame to send is another one
+let timer = 0
+watch(transport.time, () => { if (!transport.playing.value) { clearTimeout(timer); timer = window.setTimeout(draw, 150) } })
+onBeforeUnmount(() => clearTimeout(timer))
 
 const root = ref<HTMLElement>()
 defineExpose({ focusKey: () => root.value?.querySelector<HTMLInputElement>('input[type=password]')?.focus() })

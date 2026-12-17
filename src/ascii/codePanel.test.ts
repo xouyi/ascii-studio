@@ -149,8 +149,10 @@ test('section names and the kept AI result are validated', () => {
   expect(s.ai!.model.length).toBe(80)
   expect(s.ai!.at).toBe(0)
   expect(s.ai!.sections[0]!.name).toBe('moon')
-  expect(isAiCode(s)).toBe(true)
-  expect(isAiCode({ ...s, code: 'a' })).toBe(false)
+  const kept = { ...s, sections: s.ai!.sections }
+  expect(isAiCode(kept)).toBe(true)
+  expect(isAiCode(s)).toBe(false) // same code, other parts
+  expect(isAiCode({ ...kept, code: 'a' })).toBe(false)
   for (const ai of [null, 5, {}, { code: 3 }, { code: '  ' }]) expect(sanitizeCode({ ai })!.ai).toBeNull()
   expect(sanitizeCode({})!.ai).toBeNull()
 })
@@ -160,6 +162,7 @@ test('primaryAction: generate, regenerate, use the kept AI code', () => {
   expect(primaryAction(defaultCode())).toBe('generate')
   expect(primaryAction({ ...defaultCode(), code: 'x', ai })).toBe('regenerate')
   expect(primaryAction({ ...defaultCode(), code: 'edited', ai })).toBe('use-ai')
+  expect(primaryAction({ ...defaultCode(), code: 'x', ai, sections: [sq(0)] })).toBe('use-ai') // same code, parts changed
 })
 
 test('box editing: move and resize stay inside the picture and keep a minimum size', () => {

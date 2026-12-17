@@ -27,7 +27,7 @@ onBeforeUnmount(clearSelection)
 const hud = computed({ get: () => spec.value.hud, set: (v: boolean) => setCode({ hud: v }) })
 const theme = computed({ get: () => spec.value.theme, set: (v: string) => setCode({ theme: v }) })
 const THEMES = CODE_THEMES.map((t) => ({ value: t.id, label: t.label }))
-const build = computed({ get: () => spec.value.buildMode, set: (v: string) => setCode({ buildMode: v as 'flow' | 'parts' | 'off' }) })
+const build = computed({ get: () => (spec.value.buildMode === 'parts' && !hasParts(spec.value) ? 'flow' : spec.value.buildMode), set: (v: string) => setCode({ buildMode: v as 'flow' | 'parts' | 'off' }) })
 const BUILDS = computed(() => [{ value: 'flow', label: 'Flow' }, { value: 'parts', label: 'Parts', disabled: !hasParts(spec.value) }, { value: 'off', label: 'Off' }])
 const height = computed({ get: () => spec.value.height, set: (v: number) => setCode({ height: v }) })
 // Typing time: 0 means the code finishes with the video; a time of its own can be shorter (done early) or longer (left unfinished).

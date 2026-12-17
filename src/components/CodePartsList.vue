@@ -17,8 +17,10 @@ function rename(e: Event, i: number) {
   if (n) patch(i, { name: n })
   input.value = sections.value[i]?.name ?? ''
 }
-function pick(e: MouseEvent, i: number) {
-  if ((e.target as HTMLElement).closest('input, button, [role=checkbox], [role=combobox]')) return
+const mode = computed(() => audioSpec.code?.buildMode ?? 'flow')
+const usable = computed(() => sections.value.some((s) => s.on && s.boxes.length > 0))
+function pick(e: Event, i: number) {
+  if (e instanceof MouseEvent && (e.target as HTMLElement).closest('input, button, [role=checkbox], [role=combobox]')) return
   if (selectedPart.value === i) clearSelection()
   else { selectedPart.value = i; selectedBox.value = 0 }
 }
@@ -36,23 +38,34 @@ const remove = () => {
   selectedBox.value = Math.max(0, Math.min(selectedBox.value, (boxes.value?.length ?? 1) - 1))
 }
 const del = (i: number) => setCode({ sections: sections.value.filter((_, k) => k !== i) })
+const useParts = () => setCode({ buildMode: 'parts' })
 const clear = () => setCode({ sections: [], ...(audioSpec.code?.buildMode === 'parts' ? { buildMode: 'flow' as const } : {}) })
 </script>
 
 <template>
-  <div v-if="sections.length" class="grid gap-1.5">
+  <div v-if="sections.length && mode !== 'parts'" class="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+    <span class="tabular-nums">{{ sections.length }} parts · not used in {{ mode === 'off' ? 'Off' : 'Flow' }}</span>
+    <span class="flex gap-3">
+      <ElfButton v-if="usable" variant="link" class="h-auto p-0 text-xs max-lg:h-10" @click="useParts">Use parts</ElfButton>
+      <ElfButton variant="link" class="h-auto p-0 text-xs max-lg:h-10" aria-label="Clear all parts" @click="clear">Clear</ElfButton>
+    </span>
+  </div>
+  <div v-else-if="sections.length" class="grid gap-1.5">
     <div class="flex items-center justify-between">
       <span class="text-sm font-medium">Parts <span class="text-xs font-normal text-muted-foreground tabular-nums">{{ sections.length }}</span></span>
       <ElfButton variant="link" class="h-auto p-0 text-xs max-lg:h-10" aria-label="Clear all parts" @click="clear">Clear</ElfButton>
     </div>
-    <ul class="grid gap-1">
+    <ul class="grid gap-1" role="listbox" aria-label="Parts">
       <li
         v-for="(s, i) in sections"
         :key="i"
         class="flex cursor-pointer items-center gap-1.5 rounded-md border border-transparent px-1.5 py-1 max-lg:min-h-10"
         :class="selectedPart === i ? 'border-primary bg-primary/10' : 'hover:bg-muted/50'"
-        :aria-current="selectedPart === i"
+        role="option"
+        tabindex="0"
+        :aria-selected="selectedPart === i"
         @click="pick($event, i)"
+        @keydown.self.enter.space.prevent="pick($event, i)"
       >
         <ElfCheckbox :model-value="s.on" :aria-label="`Show ${s.name}`" @update:model-value="patch(i, { on: $event === true })" />
         <ElfInput class="h-7 min-w-0 flex-1 px-1.5 text-xs max-lg:h-9" :model-value="s.name" maxlength="24" spellcheck="false" :aria-label="`Name of part ${i + 1}`" @change="rename($event, i)" />

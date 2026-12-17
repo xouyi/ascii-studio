@@ -1,7 +1,7 @@
 import { ref, watch } from 'vue'
 import { toast } from '@xouyi/elfui'
 import { generateCode, loadAiConfig, AI_STORAGE_KEY, type AiConfig } from '../ascii/codeGen'
-import { hasParts, type CodeSpec } from '../ascii/codePanel'
+import type { CodeSpec } from '../ascii/codePanel'
 import { audioSpec, resetCount, updateCode } from './useAudioTimeline'
 
 // The key lives only here and in localStorage: never in audioSpec, a project, a share link, a preset, a log or a toast.
@@ -19,7 +19,7 @@ export const status = ref<GenStatus>('idle')
 /** Seconds since the request started. */
 export const elapsed = ref(0)
 export const lastError = ref('')
-export const lastResult = ref<{ lines: number; parts: number; model: string } | null>(null)
+export const lastResult = ref<{ lines: number; parts: number; model: string; noParts: boolean } | null>(null)
 let abort: AbortController | null = null
 let ticker = 0
 const stopTicker = () => { clearInterval(ticker); ticker = 0 }
@@ -30,6 +30,7 @@ export const selectedBox = ref(0)
 export function clearSelection(): void { selectedPart.value = null; selectedBox.value = 0 }
 watch(() => audioSpec.code?.sections.length, clearSelection)
 watch(() => audioSpec.code?.on, (v) => { if (!v) clearSelection() })
+watch(() => audioSpec.code?.buildMode, (m) => { if (m !== 'parts') clearSelection() })
 
 /** Forgets the last request's outcome (the section went away or another source opened). */
 export function forgetStatus(): void {
@@ -54,11 +55,11 @@ export async function generate(frame: () => Promise<string>): Promise<boolean> {
   const mine = (abort = new AbortController())
   try {
     const out = await generateCode({ provider, key, model }, await frame(), { parts }, mine.signal)
-    if (epoch !== resetCount()) { status.value = 'idle'; return true } // another project was opened meanwhile
+    if (epoch !== resetCount()) { status.value = 'idle'; toast.info('The reply arrived after another file was opened and was not used.'); return true } // another project was opened meanwhile
     const ai = { file: out.file, code: out.code, sections: out.sections, model, at: Date.now() }
-    const got = out.sections.length > 0 && hasParts({ sections: out.sections } as CodeSpec)
-    setCode({ file: out.file, code: out.code, sections: out.sections, on: true, ai, ...(parts && got ? { buildMode: 'parts' as const } : {}) })
-    lastResult.value = { lines: out.code.split('\n').length, parts: out.sections.length, model }
+    const got = out.sections.some((s) => s.on && s.boxes.length > 0)
+    setCode({ file: out.file, code: out.code, sections: out.sections, on: true, ai, ...(got ? (parts ? { buildMode: 'parts' as const } : {}) : audioSpec.code?.buildMode === 'parts' ? { buildMode: 'flow' as const } : {}) })
+    lastResult.value = { lines: out.code.split('\n').length, parts: out.sections.length, model, noParts: parts && !got }
     status.value = 'done'
     toast.success('Code written.')
   } catch (e) {

@@ -14,13 +14,15 @@ import CodeAiSettings from './CodeAiSettings.vue'
 const props = defineProps<{ source: FrameSource }>()
 const spec = computed(() => audioSpec.code ?? defaultCode())
 const action = computed(() => primaryAction(spec.value))
-const label = computed(() => (action.value === 'generate' ? 'Generate with AI' : action.value === 'use-ai' ? 'Use AI code' : armed.value ? 'Click again to regenerate' : 'Regenerate'))
+const regenLabel = computed(() => (armed.value ? 'Click again to regenerate' : 'Regenerate'))
+const label = computed(() => (action.value === 'generate' ? 'Generate with AI' : action.value === 'use-ai' ? 'Use AI code' : regenLabel.value))
 
 const armed = ref(false)
-let armTimer = 0
+let armTimer = 0, armedAt = 0, startedAt = 0
 function disarm() { clearTimeout(armTimer); armed.value = false }
 onBeforeUnmount(() => { disarm(); forgetStatus() })
 watch([action, generating, () => props.source], disarm)
+watch(generating, (v) => { if (v) startedAt = performance.now() })
 watch(() => props.source, forgetStatus)
 
 const aiOpen = ref(false)
@@ -32,15 +34,22 @@ async function request() {
   await nextTick()
   requestAnimationFrame(() => settings.value?.focusKey())
 }
-function arm() {
-  if (armed.value) { void request(); return }
+// A double-click must neither confirm the arming nor cancel the request it just started
+function arm(e: MouseEvent) {
+  if (e.detail > 1) return
+  if (armed.value) { if (performance.now() - armedAt > 400) void request(); return }
   armed.value = true
+  armedAt = performance.now()
   armTimer = window.setTimeout(() => (armed.value = false), 4000)
 }
-function primary() {
+function stop(e: MouseEvent) {
+  if (e.detail > 1 || performance.now() - startedAt < 500) return
+  cancelGenerate()
+}
+function primary(e: MouseEvent) {
   const ai = spec.value.ai
-  if (action.value === 'regenerate') arm()
-  else if (action.value === 'use-ai' && ai) setCode({ file: ai.file, code: ai.code, sections: ai.sections, on: true })
+  if (action.value === 'regenerate') arm(e)
+  else if (action.value === 'use-ai' && ai) setCode({ file: ai.file, code: ai.code, sections: ai.sections, on: true, ...(ai.sections.some((s) => s.on && s.boxes.length > 0) ? { buildMode: 'parts' as const } : {}) })
   else void request()
 }
 const sample = (s: (typeof CODE_SAMPLES)[number]) => setCode({ file: s.file, code: s.code, sections: [], on: true, ...(spec.value.buildMode === 'parts' ? { buildMode: 'flow' as const } : {}) })
@@ -53,16 +62,16 @@ const text = computed(() => {
   if (status.value === 'writing') return `Writing code… ${elapsed.value} s`
   if (status.value === 'error') return lastError.value
   const r = lastResult.value
-  return status.value === 'done' && r ? `${r.lines} lines${r.parts ? ` · ${r.parts} parts` : ''} · ${r.model}` : ''
+  return status.value === 'done' && r ? `${r.lines} lines${r.parts ? ` · ${r.parts} parts` : ''}${r.noParts ? ' · no parts found' : ''} · ${r.model}` : ''
 })
 </script>
 
 <template>
   <div class="flex flex-wrap gap-2">
-    <ElfButton v-if="generating" variant="outline" class="min-w-0 flex-1 max-lg:h-10" @click="cancelGenerate"><ElfSpinner size="sm" label="Writing code" />Cancel</ElfButton>
+    <ElfButton v-if="generating" variant="outline" class="min-w-0 flex-1 max-lg:h-10" @click="stop"><ElfSpinner size="sm" label="Writing code" />Cancel</ElfButton>
     <template v-else>
       <ElfButton :variant="action === 'regenerate' ? 'outline' : 'default'" class="min-w-0 flex-1 max-lg:h-10" @click="primary">{{ label }}</ElfButton>
-      <ElfButton v-if="action === 'use-ai'" variant="outline" class="min-w-0 max-lg:h-10" @click="arm">{{ armed ? 'Click again to regenerate' : 'Regenerate' }}</ElfButton>
+      <ElfButton v-if="action === 'use-ai'" variant="outline" class="min-w-0 max-lg:h-10" @click="arm">{{ regenLabel }}</ElfButton>
     </template>
     <ElfDropdownMenu>
       <ElfDropdownMenuTrigger as-child>

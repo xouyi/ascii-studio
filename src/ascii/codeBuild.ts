@@ -10,7 +10,7 @@ function noise(col: number, row: number): number {
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v)
 
-/** Share of the cells in the sketch (the ones whose noise is below it) and the progress at which the sketch of the whole picture is complete. */
+/** Share of the cells in the sketch (the ones whose noise is below it) and the progress scale of the sketch: its cells come in by rows over the first 0.65 of SKETCH_END (0.65 is the row-order factor `skp >= 0.65 * sk`, sk <= 1), so the sketch is complete at about 0.12 of progress, not at SKETCH_END itself. */
 export const SKETCH = 0.38
 export const SKETCH_END = 0.18
 /** Soft edge: how far past a box (share of its size; for an ellipse, of its radius) a cell may still join it. */

@@ -59,8 +59,9 @@ function sanitizeAi(raw: unknown): AiResult | null {
   return { file: cleanFile(r.file) || 'sketch.ts', code, sections: sanitizeSections(r.sections, code.split('\n').length), model: typeof r.model === 'string' ? r.model.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 80) : '', at: typeof r.at === 'number' && Number.isFinite(r.at) ? r.at : 0 }
 }
 
-/** The code on screen is exactly what the AI wrote (not edited since). */
-export const isAiCode = (spec: CodeSpec): boolean => spec.ai !== null && spec.code === spec.ai.code
+const sectionsKey = (l: CodeSection[]) => JSON.stringify(l.map((s) => [s.name, s.line, s.boxes.map((b) => [b.x, b.y, b.w, b.h]), s.shape, s.reveal, s.kind, s.on]))
+/** The code and the parts on screen are exactly what the AI wrote (not edited since). */
+export const isAiCode = (spec: CodeSpec): boolean => spec.ai !== null && spec.code === spec.ai.code && sectionsKey(spec.sections ?? []) === sectionsKey(spec.ai.sections)
 /** At least one section that is on and has a box. */
 export const hasParts = (spec: CodeSpec): boolean => (spec.sections ?? []).some((s) => s.on && s.boxes.length > 0)
 
@@ -111,7 +112,7 @@ function sanitizeSections(raw: unknown, lines: number): CodeSection[] {
     if (!boxes.length) boxes.push({ x: 0, y: 0, w: 100, h: 100 })
     const shape = s.shape === 'ellipse' ? 'ellipse' : 'rect'
     const line = typeof s.line === 'number' && Number.isFinite(s.line) ? Math.min(lines - 1, Math.max(0, s.line)) : 0
-    const name = (typeof s.name === 'string' ? s.name : '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 24) || `part_${out.length + 1}`
+    const name = cleanName(typeof s.name === 'string' ? s.name : '') || `part_${out.length + 1}`
     out.push({ name, on: s.on !== false, line: Math.round(line), boxes, shape, reveal: REVEALS.includes(s.reveal) ? s.reveal : shape === 'ellipse' ? 'radial' : 'rows', kind: s.kind === 'colour' ? 'colour' : 'draw' })
   }
   out.sort((a, b) => a.line - b.line)
