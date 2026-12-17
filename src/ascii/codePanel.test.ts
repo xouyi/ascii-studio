@@ -79,3 +79,12 @@ test('a typing time of its own: faster than the video finishes early, slower lea
   expect(sanitizeCode({ typing: 99999 })!.typing).toBe(600)
   expect(sanitizeCode({})!.typing).toBe(0) // projects saved before the field finish with the video
 })
+
+test('the picture is built by the end of the video even when the code is left unfinished', () => {
+  const slow = codeAt({ ...spec, typing: 40 }, 10, 10)!
+  expect(slow.shown).toBe(1)
+  expect(slow.build!.p).toBe(1)
+  const fast = codeAt({ ...spec, typing: 2 }, 4.6, 10)! // the code is done, the video is half way through its typing span
+  expect(fast.shown).toBe(5)
+  expect(fast.build!.p).toBeCloseTo(0.5)
+})

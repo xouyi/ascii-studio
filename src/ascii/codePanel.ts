@@ -1,7 +1,7 @@
 /** The code panel's pure model: what is typed when, which lines show, and the colouring. */
 
 /** Saved with the project. */
-/** `typing`: seconds the whole code takes to type; 0 = it finishes with the video (at TYPING_END of its length). A longer time than the video leaves the code, and the picture it builds, unfinished at the end. */
+/** `typing`: seconds the whole code takes to type; 0 = it finishes with the video (at TYPING_END of its length). A longer time than the video leaves the code unfinished at the end; the picture's build always follows the video, so the picture is complete either way. */
 export interface CodeSpec { on: boolean; file: string; code: string; height: number; hud: boolean; build: boolean; typing: number; sections: CodeSection[] }
 /** Which part of the picture a stretch of the code draws: from line `line` to the next section's line; box in percent of the picture. */
 export interface CodeSection { line: number; x: number; y: number; w: number; h: number; shape: 'rect' | 'ellipse'; kind: 'draw' | 'colour' }
@@ -60,9 +60,12 @@ export function codeAt(spec: CodeSpec | null | undefined, t: number, end: number
   if (spec.build && lines.length) {
     const at = (line: number) => { let o = 0; for (let i = 0; i < Math.min(line, lines.length); i++) o += lines[i]!.length + 1; return Math.min(o, total) }
     const secs = spec.sections ?? []
-    frame.build = { p, steps: secs.map((s, i) => {
+    // The build runs on the video's own clock, as if the code were typed in step with it: a slower or faster typing time does not hold the picture back.
+    const bp = end > 0 ? Math.min(1, time / (end * TYPING_END)) : 1
+    const typed = Math.round(bp * total)
+    frame.build = { p: bp, steps: secs.map((s, i) => {
       const a = at(s.line), b = i + 1 < secs.length ? at(secs[i + 1]!.line) : total
-      return { x: s.x, y: s.y, w: s.w, h: s.h, shape: s.shape, kind: s.kind, p: Math.min(1, Math.max(0, (shown - a) / Math.max(1, b - a))) }
+      return { x: s.x, y: s.y, w: s.w, h: s.h, shape: s.shape, kind: s.kind, p: Math.min(1, Math.max(0, (typed - a) / Math.max(1, b - a))) }
     }) }
   }
   return frame
