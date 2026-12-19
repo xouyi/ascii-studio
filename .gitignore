@@ -8,3 +8,12 @@ dist
 .env
 .claude/worktrees/
 reels
+# reels, agent tooling and plans stay local
+reels/
+docs/superpowers/
+.superpowers/
+.claude/
+.agents/
+.gemini/
+.antigravity/
+docs/record-reel.mjs
