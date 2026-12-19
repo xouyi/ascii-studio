@@ -10,11 +10,9 @@ dist
 reels
 # reels, agent tooling and plans stay local
 reels/
-docs/superpowers/
 .superpowers/
 .claude/
 .agents/
 .gemini/
 .antigravity/
-docs/record-reel.mjs
-docs/elfui-llms.txt
+docs/
