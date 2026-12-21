@@ -44,6 +44,7 @@ import { useProjectHistory } from './composables/useProjectHistory'
 import { QR_FREE_KEYS, qrActive, qrHandlers, qrForm, qrParams, qrScan, qrStartLook } from './composables/useQr'
 import { settingsTab } from './composables/useSettingsTab'
 import { demoRequest, hoverLook } from './composables/useLookPreview'
+import { consumed, enterEditor, useBackClose } from './composables/useBackClose'
 
 const settings = reactive(loadSettings())
 baseLook.value = settings
@@ -79,6 +80,11 @@ const qrOpen = ref(false)
 const qrMounted = ref(false)
 watch(qrOpen, (v) => { if (v) qrMounted.value = true })
 const { wide, available, columnOpen, sheetOpen, expanded, toggle: toggleRecent } = useRecentSidebar()
+if (!liveKind) {
+  useBackClose(shortcutsOpen, 'shortcuts')
+  useBackClose(qrOpen, 'qr')
+  useBackClose(sheetOpen, 'recent')
+}
 const toastPosition = computed(() => (wide.value ? 'bottom-right' : 'bottom-center') as 'bottom-right' | 'bottom-center')
 const stage = ref<InstanceType<typeof PreviewStage>>()
 /** The file of the open single-file project (what becomes clip 1 when a clip is added). Declared before the history: its first snapshot reads it. */
@@ -718,6 +724,7 @@ function setSource(next: FrameSource, saved?: EditSpec | null) {
   audioToken++
   audioRestoring = false
   resetAudio()
+  if (!prev && !liveKind) enterEditor() // the start screen becomes the editor: one history entry, reused by later opens
   base.value = next
   loadFullAudio(next)
   Object.assign(edit, fitEdit(saved, next))
@@ -726,6 +733,41 @@ function setSource(next: FrameSource, saved?: EditSpec | null) {
   if (next.isAnimated) next.play()
   else playClock() // a still restored with a hand-set length
   if (next.notice) toast.warning(next.notice)
+}
+
+/** Browser Back from the editor: the teardown of setSource, with nothing to open afterwards. */
+function closeSource() {
+  loadToken++ // a file still loading must not open itself afterwards
+  loading.value = false
+  leaveQr(true)
+  cancelExport()
+  projectEpoch++
+  clearTimeout(seqSoundTimer)
+  clearGraveyard()
+  seqRuntime = new Map()
+  baseFile = null
+  seqTouched = false
+  singleId = null
+  const prev = source.value
+  chain?.release()
+  chain = null
+  clock?.release()
+  clock = null
+  audioToken++
+  audioRestoring = false
+  resetAudio()
+  base.value = null
+  Object.assign(edit, defaultEdit())
+  rebuild()
+  prev?.dispose() // also stops a camera / screen stream
+  resetHistory()
+}
+
+async function onPopState(e: PopStateEvent) {
+  if (consumed.has(e) || liveKind || !base.value || e.state?.ascii === 'editor') return
+  const tok = ++loadToken
+  await closeProject() // pending project changes are saved first
+  if (tok === loadToken && base.value) closeSource()
 }
 
 let warnedKeep = false
@@ -1916,6 +1958,7 @@ onMounted(() => {
         .catch(() => {})
     }
   }
+  window.addEventListener('popstate', onPopState)
   window.addEventListener('keydown', onKey)
   window.addEventListener('copy', onCopy)
   window.addEventListener('dragenter', onDragEnter)
@@ -1956,6 +1999,7 @@ onMounted(() => {
   document.addEventListener('visibilitychange', onHide)
 })
 onBeforeUnmount(() => {
+  window.removeEventListener('popstate', onPopState)
   window.removeEventListener('keydown', onKey)
   window.removeEventListener('copy', onCopy)
   window.removeEventListener('dragenter', onDragEnter)
