@@ -59,7 +59,7 @@ const amount = computed({
       </ElfSelect>
       <ElfTooltip>
         <ElfTooltipTrigger as-child>
-          <ElfButton variant="ghost" size="icon" class="size-7 shrink-0" :aria-label="`Remove rule: ${name}`" @click="emit('remove')">
+          <ElfButton variant="ghost" size="icon" class="size-7 shrink-0 max-lg:size-10" :aria-label="`Remove rule: ${name}`" @click="emit('remove')">
             <X class="size-3.5" aria-hidden="true" />
           </ElfButton>
         </ElfTooltipTrigger>

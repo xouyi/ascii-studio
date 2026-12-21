@@ -13,7 +13,7 @@ defineEmits<{ click: [e: MouseEvent] }>()
         <ElfButton
           size="icon"
           :variant="variant ?? 'ghost'"
-          :class="small ? 'size-6' : 'size-7 max-lg:size-9'"
+          :class="small ? 'size-6 max-lg:size-9' : 'size-7 max-lg:size-9'"
           :aria-label="label"
           :aria-pressed="pressed"
           :disabled="disabled"

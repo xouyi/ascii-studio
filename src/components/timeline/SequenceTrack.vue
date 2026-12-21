@@ -319,7 +319,7 @@ const hasTransitions = computed(() => transitions.value.length > 0)
                 <ElfButton
                   size="icon"
                   :variant="t.kind === 'cut' ? 'outline' : 'secondary'"
-                  class="relative size-5 min-w-0 rounded-full border border-border bg-background p-0 shadow-sm hover:bg-accent"
+                  class="relative size-5 min-w-0 rounded-full border border-border bg-background p-0 shadow-sm after:absolute after:-inset-2 after:content-[''] hover:bg-accent"
                   :aria-label="`Transition after clip ${t.index + 1}: ${LABEL[t.kind]}`"
                   :disabled="locked"
                   @pointerdown.stop

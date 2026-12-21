@@ -117,13 +117,13 @@ async function remove() {
     <div class="relative min-w-0 flex-1">
       <Search class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
       <ElfInput v-model="query" type="search" size="sm" placeholder="Search" aria-label="Search projects" class="px-8 [&::-webkit-search-cancel-button]:hidden" @keydown.esc.stop="query = ''" />
-      <ElfButton v-if="query" variant="ghost" size="icon" class="absolute top-1/2 right-0.5 size-7 -translate-y-1/2" aria-label="Clear search" @click="query = ''">
+      <ElfButton v-if="query" variant="ghost" size="icon" class="absolute top-1/2 right-0.5 size-7 -translate-y-1/2 max-lg:size-9" aria-label="Clear search" @click="query = ''">
         <X class="size-3.5" aria-hidden="true" />
       </ElfButton>
     </div>
     <ElfTooltip>
       <ElfTooltipTrigger as-child>
-        <ElfButton variant="ghost" size="icon" class="size-8 shrink-0" aria-label="Import project" @click="importInput?.click()">
+        <ElfButton variant="ghost" size="icon" class="size-8 shrink-0 max-lg:size-10" aria-label="Import project" @click="importInput?.click()">
           <FolderInput class="size-4" aria-hidden="true" />
         </ElfButton>
       </ElfTooltipTrigger>

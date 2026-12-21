@@ -69,7 +69,7 @@ async function create() {
         </ElfButton>
         <span v-if="picture" class="flex min-w-0 items-center gap-1 text-sm text-muted-foreground">
           <span class="truncate">{{ picture.name }}</span>
-          <ElfButton type="button" variant="ghost" size="icon" class="size-7 shrink-0" aria-label="Remove picture" @click="picture = null">
+          <ElfButton type="button" variant="ghost" size="icon" class="size-7 shrink-0 max-lg:size-10" aria-label="Remove picture" @click="picture = null">
             <X class="size-4" aria-hidden="true" />
           </ElfButton>
         </span>
