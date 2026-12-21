@@ -18,6 +18,7 @@ import EmptyState from './components/EmptyState.vue'
 import PreviewStage from './components/PreviewStage.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import RecentList from './components/RecentList.vue'
+import FirstRunTip from './components/FirstRunTip.vue'
 import QuickExport from './components/QuickExport.vue'
 import ImageSetStrip from './components/ImageSetStrip.vue'
 import { MAX_BATCH } from './ascii/batch'
@@ -30,7 +31,7 @@ import { parseLive } from './ascii/liveParam'
 import { applyLinkOnLoad } from './composables/useShareLink'
 import { useRecentSidebar } from './composables/useRecentSidebar'
 import { fileKeyOf, MAX_PROJECT_FILE, type Project, type ProjectKind } from './ascii/projects'
-import { currentProjectId, loadAudioFiles, loadClipFiles, loadProjectFile, projects, projectsSupported, refreshProjects, removeProject, saveCurrent, trackFile, type AudioSnapshot, type SequenceSnapshot } from './composables/useProjects'
+import { currentProjectId, loadAudioFiles, loadClipFiles, loadProjectFile, projects, projectsSupported, refreshProjects, removeProject, renameSaved, saveCurrent, trackFile, type AudioSnapshot, type SequenceSnapshot } from './composables/useProjects'
 import { forgetSequenceSound, SequenceSource } from './ascii/sequence'
 import { boundaryTime, cleanImageLength, cleanMotion, cleanTransition, clipLength, clipSourceIn, cloneSequence, defaultTransition, layoutSequence, MAX_SEQ_CLIPS, MIN_CLIP_LENGTH, MIN_IMAGE_LENGTH, type SeqClipSpec, type SeqKind, type SeqMotion, type SequenceSpec, type TransitionKind } from './ascii/sequenceTimeline'
 import { sequenceHandlers, sequenceState } from './composables/useSequence'
@@ -856,8 +857,8 @@ async function openFile(file: File, project?: Project, temporary = false, look?:
   }
 }
 
-type DemoName = 'night' | 'looks' | 'sequence'
-const DEMO_NAMES: readonly string[] = ['night', 'looks', 'sequence']
+type DemoName = 'night' | 'looks' | 'sequence' | 'picture'
+const DEMO_NAMES: readonly string[] = ['night', 'looks', 'sequence', 'picture']
 
 /** The night scene (the procedural demo source). Never saved to Recent. */
 function openNight(name = 'Night scene') {
@@ -936,11 +937,56 @@ async function openPictureSequence() {
   }
 }
 
+/** One generated picture in Image mode; temporary, so it never reaches Recent. */
+async function openSamplePicture() {
+  const token = loadToken + 1
+  loading.value = true
+  loadingName.value = 'Sample picture'
+  try {
+    const files = await createDemoPictures()
+    if (token !== loadToken + 1) return // another source was opened while it was drawn
+    await openFile(files[0]!, undefined, true)
+  } catch {
+    toast.error('The demo could not be drawn.')
+  } finally {
+    if (token === loadToken) loading.value = false // openFile clears it itself; this covers a draw error
+  }
+}
+
+// Mobile settings sheet: a handle toggles peek / full; a drag on it up or down sets it directly.
+const sheetFull = ref(false)
+let handleY = 0
+function onHandleDown(e: PointerEvent) {
+  handleY = e.clientY
+}
+function onHandleUp(e: PointerEvent) {
+  const dy = e.clientY - handleY
+  if (Math.abs(dy) < 12) return // a tap: the click handler toggles
+  sheetFull.value = dy < 0
+  consumedDrag = true
+}
+let consumedDrag = false
+function onHandleClick() {
+  if (consumedDrag) consumedDrag = false
+  else sheetFull.value = !sheetFull.value
+}
+
 function openDemo(name: DemoName = 'night') {
-  if (name === 'looks') void openLooks()
+  if (name === 'picture') void openSamplePicture()
+  else if (name === 'looks') void openLooks()
   else if (name === 'sequence') void openPictureSequence()
   else openNight()
 }
+
+// The start screen highlights the mode used last.
+watch(editMode, (m) => {
+  if (!base.value) return
+  try {
+    localStorage.setItem('ascii-studio:last-mode', m)
+  } catch {
+    /* storage unavailable */
+  }
+})
 
 // The Presets tab asks for the night scene when there is no source yet (the applied look stays: openNight does not touch settings).
 watch(demoRequest, (d) => {
@@ -1830,7 +1876,11 @@ async function openImages(files: File[]) {
   const stills = files.filter(isStill).slice(0, MAX_BATCH)
   if (stills.length < files.length) toast.info('Only still pictures open here. Use Video for clips.')
   if (stills.length === 0) return
-  if ((await openFile(stills[0]!)) === 'ok' && editMode.value === 'image' && stills.length > 1) imageSet.value = stills
+  if ((await openFile(stills[0]!)) !== 'ok' || editMode.value !== 'image' || stills.length < 2) return
+  imageSet.value = stills
+  // The whole set is one Recent entry ("a.png +2"); switching pictures never adds one.
+  const id = currentProjectId.value
+  if (id) await renameSaved(id, `${stills[0]!.name} +${stills.length - 1}`).catch(() => {})
 }
 
 /** One file in the Video editor: a still opens with the timeline. */
@@ -1838,10 +1888,13 @@ async function openAsVideo(f: File) {
   if ((await openFile(f)) === 'ok') editMode.value = 'video'
 }
 
-/** A picture of the set: same look, the set stays (openFile's setSource clears it). */
+/** A picture of the set: same look, the set stays (openFile's setSource clears it). Temporary: the set's Recent entry stays the open project. */
 async function openFromSet(f: File) {
   const set = imageSet.value
-  if ((await openFile(f, undefined, false, { ...settings })) === 'ok') imageSet.value = set
+  const id = currentProjectId.value
+  if ((await openFile(f, undefined, true, { ...settings })) !== 'ok') return
+  imageSet.value = set
+  currentProjectId.value = id
 }
 
 /** "Start screen" is the browser Back from the editor (onPopState closes the project). */
@@ -2201,25 +2254,44 @@ onBeforeUnmount(() => {
           </div>
         </header>
 
-        <main class="flex min-h-0 flex-1 flex-col lg:flex-row">
+        <main class="relative flex min-h-0 flex-1 flex-col max-lg:overflow-y-auto lg:flex-row">
           <aside v-if="columnOpen" id="recent-sidebar" class="hidden w-64 shrink-0 flex-col gap-2 border-r border-border p-3 lg:flex" aria-label="Recent">
             <h2 class="text-xs font-medium text-muted-foreground">Recent</h2>
             <RecentList @open="openProject" />
           </aside>
-          <section class="relative flex min-h-0 min-w-0 shrink-0 flex-col lg:flex-1 gap-2 overflow-x-hidden p-3 [&>*]:min-w-0" aria-label="Preview">
+          <section class="relative flex min-h-0 min-w-0 shrink-0 flex-col lg:flex-1 gap-2 overflow-x-hidden p-3 [&>*]:min-w-0" :class="source && base ? 'max-lg:pb-[calc(45dvh+0.75rem)]' : ''" aria-label="Preview">
             <template v-if="source && base">
               <ImageSetStrip v-if="editMode === 'image' && imageSet.length > 1" :files="imageSet" :current="base.name" :busy="exportBusy !== null" @open="openFromSet" @export-all="runBatch(imageSet, settings, !qr)" />
               <PreviewStage ref="stage" :source="source" :base="base" :edit="edit" :settings="hoverLook ?? settings" @shown="onShown" @crop="onCrop" @recorded="onRecorded" />
               <TimelineEditor v-if="!qr && editMode === 'video'" />
             </template>
-            <EmptyState v-else :loading="loading" @pick="onPickMany" @demo="openDemo" @source="openSource" @qr="openQrDialog" />
+            <template v-else>
+              <FirstRunTip />
+              <EmptyState :loading="loading" @pick="onPickMany" @demo="openDemo" @source="openSource" @qr="openQrDialog" />
+            </template>
             <div v-if="loading" class="absolute inset-3 z-10 flex flex-col items-center justify-center gap-3 rounded-xl bg-background/80 p-4 text-center">
               <ElfSpinner size="lg" label="Loading file" />
               <span class="max-w-full truncate text-sm text-muted-foreground">{{ loadingName }}</span>
             </div>
           </section>
 
-          <aside class="min-h-0 w-full min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain border-t border-border p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:w-[380px] lg:flex-none lg:pb-3 lg:border-t-0 lg:border-l lg:[scrollbar-gutter:stable]" aria-label="Settings">
+          <aside
+            class="min-h-0 w-full min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain border-t border-border p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:w-[380px] lg:flex-none lg:pb-3 lg:border-t-0 lg:border-l lg:[scrollbar-gutter:stable]"
+            :class="source && base ? ['max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-20 max-lg:flex-none max-lg:rounded-t-2xl max-lg:bg-background max-lg:pt-0 max-lg:shadow-[0_-4px_16px_rgb(0_0_0/0.3)] max-lg:transition-[height] motion-reduce:transition-none', sheetFull ? 'max-lg:h-[85dvh]' : 'max-lg:h-[45dvh]'] : ''"
+            aria-label="Settings"
+          >
+            <button
+              v-if="source && base"
+              type="button"
+              class="sticky top-0 z-10 -mx-3 mb-1 flex h-7 w-[calc(100%+1.5rem)] cursor-pointer touch-none items-center justify-center bg-background outline-none focus-visible:ring-2 focus-visible:ring-ring lg:hidden"
+              :aria-label="sheetFull ? 'Shrink settings' : 'Expand settings'"
+              :aria-expanded="sheetFull"
+              @click="onHandleClick"
+              @pointerdown="onHandleDown"
+              @pointerup="onHandleUp"
+            >
+              <span class="h-1 w-10 rounded-full bg-muted-foreground/40" aria-hidden="true" />
+            </button>
             <SettingsPanel :model-value="editingLookRegion?.look ?? settings" :source="source" />
           </aside>
         </main>

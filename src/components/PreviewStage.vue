@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, toRaw, watch } from 'vue'
 import { ElfButton, ElfImageCompare, ElfSlider, ElfToggle, ElfToggleGroup, ElfToggleGroupItem, ElfTooltip, ElfTooltipContent, ElfTooltipTrigger } from '@xouyi/elfui'
-import { Camera, Crop, Link, Maximize, PersonStanding, Play, RotateCcw, Scan, Snowflake, SquareSplitHorizontal, Video, X } from '@lucide/vue'
+import { Camera, Copy, Crop, FileText, Link, Maximize, PersonStanding, Play, RotateCcw, Scan, Snowflake, SquareSplitHorizontal, Video, X } from '@lucide/vue'
 import {
   CROP_HANDLES,
   cloneEdit,
@@ -39,8 +39,9 @@ import { PLAYING_PIXELS, PREVIEW_PIXELS, PreviewRenderer, type PreviewShown } fr
 import type { Settings } from '../ascii/settings'
 import type { FrameSource } from '../ascii/source'
 import { isTyping, overlayOpen, takesArrows, takesLetters, takesSpace } from '../composables/keys'
-import { busy, downloadPng, saveBlob, shareOpts } from '../composables/useExport'
-import { baseName, copyText, downloadBlob, fileOf } from '../ascii/export'
+import { busy, copyAscii, copyPicture, downloadPng, saveBlob, shareOpts } from '../composables/useExport'
+import { editMode } from '../composables/useEditMode'
+import { baseName, canCopyImage, copyText, downloadBlob, fileOf } from '../ascii/export'
 import { shareUrlFor } from '../ascii/shareLink'
 import { qrActive } from '../composables/useQr'
 import { AudioPlayer } from '../ascii/audio/player'
@@ -1101,6 +1102,18 @@ function fmt(t: number): string {
       <TextBox v-if="textBoxRegion" :region="textBoxRegion" :w="frame.w" :h="frame.h" />
       <div v-if="!fullscreen" class="pointer-events-none absolute inset-0 m-auto rounded-xl border border-border" :style="{ width: `${frame.w}px`, height: `${frame.h}px` }" aria-hidden="true" />
       <div class="pointer-events-none absolute inset-0 bg-foreground/25 transition-opacity duration-150 motion-reduce:hidden" :class="flash ? 'opacity-100' : 'opacity-0'" aria-hidden="true" />
+    </div>
+
+    <!-- Image mode: the two most common jobs sit right under the picture. -->
+    <div v-if="editMode === 'image' && !source.live && !fullscreen" class="flex flex-wrap items-center gap-2 max-lg:[&_button]:min-h-10">
+      <ElfButton variant="outline" size="sm" :disabled="busy !== null" @click="copyAscii(source, settings)">
+        <FileText class="size-4" aria-hidden="true" />
+        Copy text
+      </ElfButton>
+      <ElfButton v-if="canCopyImage()" variant="outline" size="sm" :disabled="busy !== null" @click="copyPicture(source, settings)">
+        <Copy class="size-4" aria-hidden="true" />
+        Copy image
+      </ElfButton>
     </div>
 
     <!-- Only the camera has controls here: video, GIF and demo are played, scrubbed and trimmed in the timeline panel. -->

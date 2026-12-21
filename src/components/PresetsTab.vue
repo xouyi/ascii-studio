@@ -4,7 +4,7 @@ import {
   ElfButton, ElfDropdownMenu, ElfDropdownMenuContent, ElfDropdownMenuItem, ElfDropdownMenuSeparator, ElfDropdownMenuTrigger,
   ElfTooltip, ElfTooltipContent, ElfTooltipTrigger, toast,
 } from '@xouyi/elfui'
-import { ChevronRight, Copy, Dices, Download, Ellipsis, FileJson, Link, Pencil, Plus, RefreshCw, Trash2, Upload } from '@lucide/vue'
+import { ChevronRight, Copy, Dices, Download, Ellipsis, FileJson, Grid3x3, LayoutGrid, Link, Pencil, Plus, RefreshCw, Trash2, Upload } from '@lucide/vue'
 import { downloadBlob } from '../ascii/export'
 import { PRESET_GROUPS, PRESETS, presetSettings, type Preset, type Settings } from '../ascii/settings'
 import type { FrameSource } from '../ascii/source'
@@ -22,6 +22,22 @@ import PresetCard from './PresetCard.vue'
 
 const s = defineModel<Settings>({ required: true })
 const props = defineProps<{ source: FrameSource | null }>()
+
+const COMPACT_KEY = 'ascii-studio:presets-compact'
+const compact = ref(false)
+try {
+  compact.value = localStorage.getItem(COMPACT_KEY) === '1'
+} catch {
+  /* storage unavailable */
+}
+watch(compact, (v) => {
+  try {
+    localStorage.setItem(COMPACT_KEY, v ? '1' : '0')
+  } catch {
+    /* storage unavailable */
+  }
+})
+const gridCls = computed(() => (compact.value ? 'grid-cols-3' : 'grid-cols-2'))
 
 const user = useUserPresets()
 applyLinkOnLoad(baseLook.value ?? s.value)
@@ -243,6 +259,15 @@ async function onImportFile(e: Event) {
         </ElfTooltipTrigger>
         <ElfTooltipContent>Copy link to current look</ElfTooltipContent>
       </ElfTooltip>
+      <ElfTooltip>
+        <ElfTooltipTrigger as-child>
+          <ElfButton variant="outline" size="icon" class="size-8 shrink-0 max-lg:size-10" :aria-label="compact ? 'Larger cards' : 'Smaller cards'" :aria-pressed="compact" @click="compact = !compact">
+            <LayoutGrid v-if="compact" class="size-3.5" aria-hidden="true" />
+            <Grid3x3 v-else class="size-3.5" aria-hidden="true" />
+          </ElfButton>
+        </ElfTooltipTrigger>
+        <ElfTooltipContent>{{ compact ? 'Larger cards' : 'Smaller cards' }}</ElfTooltipContent>
+      </ElfTooltip>
       <ElfDropdownMenu>
         <ElfTooltip>
           <ElfTooltipTrigger as-child>
@@ -270,7 +295,7 @@ async function onImportFile(e: Event) {
 
     <section v-if="favItems.length" class="grid gap-2" aria-labelledby="presets-favourites">
       <h3 id="presets-favourites" class="text-xs font-medium text-muted-foreground">Favourites</h3>
-      <ul class="grid grid-cols-2 gap-2" aria-labelledby="presets-favourites">
+      <ul class="grid gap-2" :class="gridCls" aria-labelledby="presets-favourites">
         <li v-for="p in favItems" :key="p.id" class="group/c relative">
           <PresetCard :label="p.label" :active="activeLooks.has(p.id)" :card-key="`fav:${p.id}`" :tabindex="tab(`fav:${p.id}`)" @select="onSelect(p)" @pointerenter="startHover(p)" @pointerleave="endHover">
             <canvas v-thumb="p.id" class="block aspect-video w-full rounded-md object-contain" aria-hidden="true" />
@@ -282,7 +307,7 @@ async function onImportFile(e: Event) {
 
     <section v-if="userItems.length" class="grid gap-2" aria-labelledby="presets-yours">
       <h3 id="presets-yours" class="text-xs font-medium text-muted-foreground">Yours</h3>
-      <ul class="grid grid-cols-2 gap-2" aria-labelledby="presets-yours">
+      <ul class="grid gap-2" :class="gridCls" aria-labelledby="presets-yours">
         <li v-for="p in userItems" :key="p.id" class="group/c relative">
           <PresetCard :label="p.label" :active="activeLooks.has(p.id)" :card-key="`look:${p.id}`" :tabindex="tab(`look:${p.id}`)" @select="onSelect(p)" @pointerenter="startHover(p)" @pointerleave="endHover">
             <canvas v-thumb="p.id" class="block aspect-video w-full rounded-md object-contain" aria-hidden="true" />
@@ -340,7 +365,7 @@ async function onImportFile(e: Event) {
           {{ g.group }}
         </button>
       </h3>
-      <ul v-show="isOpen(g.group)" :id="`presets-g-${g.group}`" class="grid grid-cols-2 gap-2">
+      <ul v-show="isOpen(g.group)" :id="`presets-g-${g.group}`" class="grid gap-2" :class="gridCls">
         <li v-for="p in g.list" :key="p.id" class="group/c relative">
           <PresetCard :label="p.label" :active="activeLooks.has(p.id)" :card-key="`look:${p.id}`" :tabindex="tab(`look:${p.id}`)" @select="onSelect(p)" @pointerenter="startHover(p)" @pointerleave="endHover">
             <canvas v-thumb="p.id" class="block aspect-video w-full rounded-md object-contain" aria-hidden="true" />

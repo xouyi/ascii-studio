@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, useId, watch } from 'vue'
-import { Plus, Search, Trash2, Undo2 } from '@lucide/vue'
-import { ElfButton, ElfInput, ElfLabel, ElfRadioGroup, ElfRadioGroupItem, ElfTooltip, ElfTooltipContent, ElfTooltipTrigger, toast } from '@xouyi/elfui'
+import { ChevronRight, Plus, Search, Trash2, Undo2 } from '@lucide/vue'
+import { ElfButton, ElfCollapsible, ElfCollapsibleContent, ElfCollapsibleTrigger, ElfInput, ElfLabel, ElfRadioGroup, ElfRadioGroupItem, ElfTooltip, ElfTooltipContent, ElfTooltipTrigger, toast } from '@xouyi/elfui'
 import { isUserFontId } from '../ascii/fonts'
 import { useFonts } from '../composables/useFonts'
 import { FINISH_PICKS, matchFinishPick } from '../ascii/finish'
@@ -90,11 +90,27 @@ const open = {
   characters: openModel('characters'), colour: openModel('colour'), tone: openModel('tone'),
   detail: openModel('detail'), glow: openModel('glow'), effects: openModel('effects'), finish: openModel('finish'),
 }
+const ADVANCED: SectionId[] = ['tone', 'detail', 'glow', 'effects', 'finish']
+const ADV_KEY = 'ascii-studio:look-advanced'
+const advancedOpen = ref(false)
+try {
+  advancedOpen.value = localStorage.getItem(ADV_KEY) === '1'
+} catch {
+  /* storage unavailable */
+}
+watch(advancedOpen, (v) => {
+  try {
+    localStorage.setItem(ADV_KEY, v ? '1' : '0')
+  } catch {
+    /* storage unavailable */
+  }
+})
 // A picked search result: open its section, wait for it to render, then scroll to the control. Runs on mount too (the tab may have just opened).
 watch(revealRequest, async (r) => {
   if (!r) return
   revealRequest.value = null
   openState[r.section] = true
+  if (ADVANCED.includes(r.section)) advancedOpen.value = true
   await nextTick()
   requestAnimationFrame(() => revealSetting(r.key))
 }, { immediate: true, flush: 'post' })
@@ -123,6 +139,7 @@ const defaultsOf = (id: SectionId): Partial<Settings> => {
   return Object.fromEntries(Object.keys(d).filter((k) => (QR_FREE_KEYS as readonly string[]).includes(k)).map((k) => [k, start[k]])) as Partial<Settings>
 }
 const dirty = (id: SectionId) => Object.entries(defaultsOf(id)).some(([k, v]) => !(region.value && locked.has(k)) && (s.value as unknown as Record<string, unknown>)[k] !== v)
+const advancedDirty = computed(() => ADVANCED.filter((id) => (id !== 'finish' ? !qr.value : true) && dirty(id)).length)
 function reset(id: SectionId) {
   Object.assign(s.value, free(defaultsOf(id)))
 }
@@ -197,39 +214,50 @@ function resetAll() {
       <SwitchField v-if="!qr" v-model="s.invert" hint="invert" data-setting="invert" label="Invert" />
     </SettingsSection>
 
-    <SettingsSection v-if="!qr" v-model:open="open.tone.value" title="Tone" :dirty="dirty('tone')" @reset="reset('tone')">
-      <SliderField v-model="s.brightness" hint="brightness" data-setting="brightness" label="Brightness" :min="-100" :max="100" :default-value="DEFAULT_SETTINGS.brightness" />
-      <SliderField v-model="s.contrast" hint="contrast" data-setting="contrast" label="Contrast" :min="-100" :max="100" :default-value="DEFAULT_SETTINGS.contrast" />
-      <SliderField v-model="s.gamma" hint="gamma" data-setting="gamma" label="Gamma" :min="0.3" :max="3" :step="0.05" :decimals="2" :default-value="DEFAULT_SETTINGS.gamma" />
-      <SliderField v-model="s.saturation" hint="saturation" data-setting="saturation" label="Saturation" suffix="%" :min="0" :max="300" :default-value="DEFAULT_SETTINGS.saturation" />
-    </SettingsSection>
+    <ElfCollapsible v-model:open="advancedOpen" class="mt-1 border-t border-border">
+      <ElfCollapsibleTrigger
+        class="flex min-h-9 max-lg:min-h-10 w-full cursor-pointer items-center gap-1.5 rounded-md text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <ChevronRight class="size-4 shrink-0 text-muted-foreground transition-transform" :class="advancedOpen ? 'rotate-90' : ''" aria-hidden="true" />
+        Advanced
+        <span v-if="advancedDirty" class="rounded-full bg-primary px-1.5 text-[10px] leading-4 text-primary-foreground" :aria-label="`${advancedDirty} changed`">{{ advancedDirty }}</span>
+      </ElfCollapsibleTrigger>
+      <ElfCollapsibleContent>
+      <SettingsSection v-if="!qr" v-model:open="open.tone.value" title="Tone" :dirty="dirty('tone')" @reset="reset('tone')">
+        <SliderField v-model="s.brightness" hint="brightness" data-setting="brightness" label="Brightness" :min="-100" :max="100" :default-value="DEFAULT_SETTINGS.brightness" />
+        <SliderField v-model="s.contrast" hint="contrast" data-setting="contrast" label="Contrast" :min="-100" :max="100" :default-value="DEFAULT_SETTINGS.contrast" />
+        <SliderField v-model="s.gamma" hint="gamma" data-setting="gamma" label="Gamma" :min="0.3" :max="3" :step="0.05" :decimals="2" :default-value="DEFAULT_SETTINGS.gamma" />
+        <SliderField v-model="s.saturation" hint="saturation" data-setting="saturation" label="Saturation" suffix="%" :min="0" :max="300" :default-value="DEFAULT_SETTINGS.saturation" />
+      </SettingsSection>
 
-    <SettingsSection v-if="!qr" v-model:open="open.detail.value" title="Detail" :dirty="dirty('detail')" @reset="reset('detail')">
-      <SelectField v-if="!region" v-model="edgeMode" hint="edgeMode" data-setting="edgeMode" label="Outlines" :options="edgeOptions" />
-      <SliderField v-if="layout.edgeMode !== 'off'" v-model="s.edgeStrength" hint="edgeStrength" data-setting="edgeStrength" label="Edge strength" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.edgeStrength" />
-      <SelectField v-model="dither" hint="dither" data-setting="dither" label="Dithering" :options="ditherOptions" />
-    </SettingsSection>
+      <SettingsSection v-if="!qr" v-model:open="open.detail.value" title="Detail" :dirty="dirty('detail')" @reset="reset('detail')">
+        <SelectField v-if="!region" v-model="edgeMode" hint="edgeMode" data-setting="edgeMode" label="Outlines" :options="edgeOptions" />
+        <SliderField v-if="layout.edgeMode !== 'off'" v-model="s.edgeStrength" hint="edgeStrength" data-setting="edgeStrength" label="Edge strength" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.edgeStrength" />
+        <SelectField v-model="dither" hint="dither" data-setting="dither" label="Dithering" :options="ditherOptions" />
+      </SettingsSection>
 
-    <SettingsSection v-if="!qr" v-model:open="open.glow.value" title="Glow" :dirty="dirty('glow')" @reset="reset('glow')">
-      <SliderField v-model="s.glow" hint="glow" data-setting="glow" label="Glow" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.glow" />
-      <SliderField v-model="s.glowSpread" hint="glowSpread" data-setting="glowSpread" label="Spread" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.glowSpread" />
-    </SettingsSection>
+      <SettingsSection v-if="!qr" v-model:open="open.glow.value" title="Glow" :dirty="dirty('glow')" @reset="reset('glow')">
+        <SliderField v-model="s.glow" hint="glow" data-setting="glow" label="Glow" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.glow" />
+        <SliderField v-model="s.glowSpread" hint="glowSpread" data-setting="glowSpread" label="Spread" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.glowSpread" />
+      </SettingsSection>
 
-    <SettingsSection v-if="!qr" v-model:open="open.effects.value" title="Effects" :dirty="dirty('effects')" @reset="reset('effects')">
-      <SliderField v-model="s.hue" hint="hue" data-setting="hue" label="Hue shift" suffix="°" :min="0" :max="360" :default-value="DEFAULT_SETTINGS.hue" />
-      <SliderField v-model="s.rgbSplit" hint="rgbSplit" data-setting="rgbSplit" label="RGB split" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.rgbSplit" />
-    </SettingsSection>
+      <SettingsSection v-if="!qr" v-model:open="open.effects.value" title="Effects" :dirty="dirty('effects')" @reset="reset('effects')">
+        <SliderField v-model="s.hue" hint="hue" data-setting="hue" label="Hue shift" suffix="°" :min="0" :max="360" :default-value="DEFAULT_SETTINGS.hue" />
+        <SliderField v-model="s.rgbSplit" hint="rgbSplit" data-setting="rgbSplit" label="RGB split" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.rgbSplit" />
+      </SettingsSection>
 
-    <SettingsSection v-model:open="open.finish.value" title="Finish" :dirty="dirty('finish')" @reset="reset('finish')">
-      <SelectField v-model="finishPick" data-setting="finish" label="Finish" :options="finishOptions" />
-      <SliderField v-model="s.grain" hint="grain" data-setting="grain" label="Grain" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.grain" />
-      <SliderField v-model="s.vignette" hint="vignette" data-setting="vignette" label="Vignette" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.vignette" />
-      <SliderField v-model="s.scanlines" hint="scanlines" data-setting="scanlines" label="Scanlines" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.scanlines" />
-      <SliderField v-model="s.paper" hint="paper" data-setting="paper" label="Paper" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.paper" />
-      <SliderField v-model="s.dust" hint="dust" data-setting="dust" label="Dust and scratches" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.dust" />
-      <SliderField v-model="s.age" hint="age" data-setting="age" label="Age" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.age" />
-      <SliderField v-model="s.lightLeak" hint="lightLeak" data-setting="lightLeak" label="Light leak" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.lightLeak" />
-    </SettingsSection>
+      <SettingsSection v-model:open="open.finish.value" title="Finish" :dirty="dirty('finish')" @reset="reset('finish')">
+        <SelectField v-model="finishPick" data-setting="finish" label="Finish" :options="finishOptions" />
+        <SliderField v-model="s.grain" hint="grain" data-setting="grain" label="Grain" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.grain" />
+        <SliderField v-model="s.vignette" hint="vignette" data-setting="vignette" label="Vignette" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.vignette" />
+        <SliderField v-model="s.scanlines" hint="scanlines" data-setting="scanlines" label="Scanlines" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.scanlines" />
+        <SliderField v-model="s.paper" hint="paper" data-setting="paper" label="Paper" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.paper" />
+        <SliderField v-model="s.dust" hint="dust" data-setting="dust" label="Dust and scratches" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.dust" />
+        <SliderField v-model="s.age" hint="age" data-setting="age" label="Age" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.age" />
+        <SliderField v-model="s.lightLeak" hint="lightLeak" data-setting="lightLeak" label="Light leak" suffix="%" :min="0" :max="100" :default-value="DEFAULT_SETTINGS.lightLeak" />
+      </SettingsSection>
+      </ElfCollapsibleContent>
+    </ElfCollapsible>
 
     <ElfButton variant="outline" size="sm" class="mt-3 max-lg:h-10" @click="resetAll">Reset all settings</ElfButton>
   </div>
