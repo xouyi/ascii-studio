@@ -1,81 +1,185 @@
-# ASCII Studio
+<div align="center">
 
-A small web app that turns images, GIFs and videos into colour or monochrome ASCII art, entirely in your browser.
-There is no server; files never leave your computer (except the one frame you send when you ask an AI to write the code panel).
+<img src="public/og.png" alt="ASCII Studio" width="720">
 
-## Run
+<h3>Turn pictures, GIFs and videos into ASCII art, right in your browser.</h3>
+
+**[Open ASCII Studio → ascii.xouyi.dev](https://ascii.xouyi.dev)**
+
+Nothing is uploaded. No account. Works offline once it has loaded.
+
+<br>
+
+<img src=".github/assets/looks.gif" alt="One video, several looks changing over time" width="760">
+
+</div>
+
+---
+
+## What it does
+
+| | |
+|---|---|
+| **31 looks, one click** | Colour, tinted, mono, outline, retro and vintage presets, each previewed live on your own file. Hover a preset to try it on the big preview, or roll the dice for a random one. |
+| **A real timeline** | Trim, split, loop, snap, multi-select, undo and redo. Change the look over time with look regions that fade into each other. |
+| **Sound that moves the picture** | Add a song and the look reacts to bass, mids, treble and beats. 24 ready-made Audio FX presets, or Auto picks one for your track. |
+| **A code panel** | An editor types code over the video while the picture builds itself, as if the art were being programmed live. Write it yourself, use a sample, or let an AI write it. |
+| **Export anywhere** | PNG, GIF, MP4 (with sound), TXT, HTML, SVG, ANSI and terminal animations, in ready-made sizes for Instagram, TikTok, YouTube, Spotify, Discord, X and Twitch. |
+| **Live camera and screen** | Your webcam or screen as live ASCII, with photos, recordings, hand-tracked portals and person masks. A streamer mode feeds OBS. |
+| **Private** | Every pixel is processed on your device. Projects live in your browser and come back when you return. |
+
+## A look around
+
+<table>
+  <tr>
+    <td width="50%"><img src=".github/assets/editor.png" alt="The editor with presets and the timeline"><br><sub><b>Presets.</b> Every card is your own file in that look.</sub></td>
+    <td width="50%"><img src=".github/assets/look.png" alt="The Look tab"><br><sub><b>Look.</b> Characters, colour, tone, detail, glow, effects and finish, each with its own reset.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src=".github/assets/code.png" alt="The code panel typing over the picture"><br><sub><b>Code.</b> Ten editor themes; the picture builds while the code is typed.</sub></td>
+    <td width="50%"><img src=".github/assets/export.png" alt="The Export tab"><br><sub><b>Export.</b> Picture, video, GIF and text formats with the real output size and file size.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src=".github/assets/start.png" alt="The start screen"><br><sub><b>Start.</b> Drop a file, paste one, or open a demo, the camera or a QR code.</sub></td>
+    <td width="50%" align="center"><img src=".github/assets/mobile.png" alt="ASCII Studio on a phone" width="220"><br><sub><b>Phone.</b> The preview stays pinned while the settings scroll.</sub></td>
+  </tr>
+</table>
+
+## Quick start
 
 ```bash
 bun install
-bun run dev     # development server on http://127.0.0.1:5180
-bun run build   # type check (vue-tsc) + production build
+bun run dev     # http://127.0.0.1:5180
+bun run build   # type check (vue-tsc) and production build
+bun test        # unit tests
 ```
 
-The landing page is at `/` and the app at `/app/` (two Vite pages: `index.html` and `app/index.html`). `/app/?demo=1` opens the demo scene on load. Old share links (`/#look=...`) are forwarded to `/app/#look=...` by a small script in the landing page.
+| Path | What it is |
+|---|---|
+| `/` | Landing page (`index.html`). Drop a file anywhere on it to open it in the app. |
+| `/app/` | The app (`app/index.html`). |
+| `/app/?demo=1` | Opens the night scene demo (`night`, `looks` and `sequence` also work). |
+| `/app/?live=camera` | Streamer mode: only the live picture, for an OBS Browser Source (`live=screen` for a screen). |
 
-The landing page has a demo gallery (silent looping clips in `public/demos/`: `<id>.mp4` for desktop, `<id>-m.mp4` as a tighter crop for phones, plus `.jpg` posters) and a real drop zone: a picture, GIF or video dropped anywhere on the page (or chosen with "Choose a file") is stored with `src/ascii/handoff.ts` and the app opens it via `/app/?open=handoff`.
-
-The app name and author are the `APP_NAME` and `APP_AUTHOR` constants in `src/constants.ts`.
-
-## Features
-
-- Input: PNG, JPG, WebP, AVIF, GIF (and animated WebP/AVIF), MP4, WebM, MOV. File picker, drag and drop anywhere on the page, and paste with Ctrl+V.
-- Recent: every file you open is kept in this browser (IndexedDB) with its settings and a small thumbnail, so you can come back, keep editing and export again. Projects are listed in a collapsible sidebar (an overlay on small screens) where you can search, rename and remove them; a project's name is only a label, and exports keep the original file name. No server; files up to 250 MB, the 30 most recent.
-- Presets: 31 built-in looks in six groups (Colour, Tinted, Mono, Outline, Retro, Vintage; all groups and all Look sections are open on every load) with a live example of each, rendered from your own file. Defined in `PRESETS` in `src/ascii/settings.ts`.
-- Your own presets: save the current look, rename, update, duplicate and delete (with undo), and import or export them as a JSON file. They are kept in localStorage.
-- Colour, mono and palette modes (warm amber, snow blue, sakura pink, Matrix green, dusk); background colour, transparent background, glow (bloom) and invert.
-- Character sets: standard, detailed, blocks, dots and circles, binary, katakana and custom text. Characters are sorted by measured ink density in the chosen font.
-- Brightness, contrast, gamma, saturation, Floyd-Steinberg and ordered (Bayer) dithering.
-- Play/pause and a timeline for animated sources, frame stepping, a draggable before/after divider (elfUI Image Compare) against the original, and a full screen view that shows only the art.
-- Undo and redo (header buttons, Ctrl+Z / Ctrl+Shift+Z) of every settings change and of everything in the timeline: audio clips (also a deleted one, with its sound), regions, Audio FX, crop, trim, loop, a picture's length, and a sequence's clip order, lengths, trims and transitions. A drag is one step. Adding, removing, splitting and duplicating clips of a sequence are undoable too, also when that turns a single file into a sequence or back: removed clips stay loaded (up to 12) until another file opens. Opening another file starts a new history.
-- Export: PNG at 1x to 4x of the base size (columns set the detail, Scale the pixel size; the canvas is capped at 8192 px a side), TXT, copy text, copy image, GIF, and MP4 encoded frame by frame with WebCodecs (workers render the frames; real-time MediaRecorder is the fallback). Video frames are converted to BT.709 limited-range I420 by the app itself (chroma averaged weighted by brightness, so small bright glyphs keep their colour) and tagged BT.709 in the file; the Quality setting (Standard / High / Maximum, 0.25 / 0.5 / 0.9 bits per pixel, capped) sets the H.264 High bitrate, up to 4K, with the estimated size shown.
-- Sizes: the crop button above the preview and the Export tab's Size select (one setting, kept in sync) offer Original, Free and ready-made sizes with their real pixels, grouped by platform: Profile (Profile photo 1080x1080, Discord avatar 512x512), Spotify (Album cover 3000x3000, Canvas 1080x1920), Discord (Profile banner 680x240, Server banner 960x540), YouTube (Channel banner 2560x1440, Thumbnail 1280x720, Video 1920x1080, Shorts 1080x1920), Instagram (Post 1080x1350, Square post 1080x1080, Story / Reel 1080x1920), TikTok (Video 1080x1920), X (Header 1500x500, Post 1600x900) and Twitch (Banner 1200x480); defined in `SIZE_PRESETS` in `src/ascii/frames.ts`. A size crops the project to that ratio, moved by dragging the preview or with the X/Y sliders, and PNG, copy image, GIF and MP4 come out at exactly its pixels (rendered at the nearest scale at or above the target, then resampled); the Scale select is hidden while a size is set. MP4 keeps even sides and the 4K encoder limits (Album cover as video comes out at 2880x2880, and the real size is shown), GIF is capped at 720 px wide, and Spotify Canvas warns when the kept range is not 3 to 8 s. The header Export menu shows the active size and its one-click Export uses it. Old saved ratios (1:1, 4:5, 9:16, 16:9) open as Profile photo, Instagram Post, Story / Reel and YouTube Thumbnail. Free shows the whole picture with a rectangle: drag on empty area to draw one, drag inside to move it, drag the eight handles to resize, arrow keys nudge by 1 % (Shift 5 %); Apply or Enter keeps it, Cancel or Esc drops it. The crop bar shows the result's pixel size. Trim: for GIFs and videos it is done on the timeline under the preview (see below), and preview, stepping and GIF/MP4 export (sound cut to match) use only the kept range. Both are saved with the project and have their own reset.
-- Outlines: Off, Edges over shading or Edges only. Edges are found on a grid twice as fine as the cells and drawn with `|`, `-`, `/` and `\`; the strength slider sets how faint an edge may be. Works best on line art; turn Invert on for dark outlines on light paper.
-- Custom palette: choose "Custom" in the Palette select to set your own dark, middle and light colours.
-- More export formats for the current frame: HTML (selectable, coloured text in a `<pre>`), SVG (text rows with fixed glyph spacing) and Copy HTML. The glow effect is not part of these.
-- Copy link (next to Save current, and in each saved preset's menu) copies a URL that opens ASCII Studio with that look applied; the look travels in the URL hash and never reaches a server.
-- Camera (Use camera on the empty screen, or Camera in the header while a file is open): your webcam as live, mirrored ASCII with every look setting and preset; Freeze holds a frame. Take photo downloads the ASCII picture as PNG (at the Export tab's scale) and saves the original mirrored frame to Recent as an image project (current settings and crop), so you can keep shooting and reopen any photo later. Record captures the original camera picture (cropped if a crop is set) to an MP4 in memory, up to 2 minutes (needs WebCodecs), and opens it as a normal video project, saved to Recent, ready to trim, restyle and save from the Export tab as ASCII video or GIF. Discarding saves nothing. The stream is processed only in the page and never sent anywhere; photos and clips live only in this browser's storage. Needs HTTPS or localhost.
-- QR code (QR code on the empty screen, or in the Open menu): type text or a link, optionally add a picture (or use the open one), and the code opens like a picture, drawn with block characters, so looks, colours and every export apply. With a picture, codes up to 84 bytes are a halftone (every module's centre carries the code, the cells around it the picture); longer ones (up to 151 bytes) hold the picture in a centre window. Error correction is H with a picture, M without. The code starts with dark ink on light paper, and a badge in the header ("Scans" or "May not scan") re-checks the drawn result with a decoder after every look change. While a code is open the app is in its own QR mode: the settings tabs are QR, Look and Export (Presets and Audio FX are hidden). The QR tab holds the code's text, picture and style with an Update button and the scan status. Look is reduced to Code colour, Background and the Finish overlays (light amounts keep the code readable); columns, characters, font, tone, dithering, outlines, glow, effects, colour mode, invert and the transparent background are hidden, and Reset all settings returns to the code's starting look. Export keeps Scale and the picture and text formats, without the Size/crop choice and the watermark. The timeline, the crop toggle, adding sound or clips and the timeline shortcuts are unavailable (a dropped sound shows a short notice); opening another file ends the mode and restores your own look. Code in `src/ascii/qr.ts` and `src/ascii/qrScan.ts` (loaded on demand); the generated picture is read without smoothing (`GRID_PICTURE` in `src/ascii/source.ts`).
-- Sound and timeline: one panel under the preview is the single transport for videos, GIFs and the demo: play/pause, time, scrubbing (click or drag the ruler; collapsed, a thin bar stays), a preview-volume button (what you hear, never the export) and Mix (master). The ruler shows the whole source. The Video track is the kept range with a handle on each side: drag them (they snap to the playhead and clip edges, Alt turns snapping off; the preview shows the frame at the handle), use the arrow keys on a focused handle (1/30 s, Shift 1 s), or double-click a handle / use Reset trim to keep everything. The parts cut off are dimmed and still show the waveform, so you can see what goes. Audio clips and the video's sound keep their place against the picture when the start handle moves. The video's own sound (Sound track) has its own handles to cut where it is heard (inside the kept range, in step with the picture), fade handles, mute and volume. Added audio clips can be moved, trimmed, split (S), duplicated (Ctrl/Cmd+D), deleted (Del), faded, muted and set louder or quieter, up to 16, saved with the project in Recent.
-- Picture with sound: a still image (PNG, JPG, WebP, or a camera photo opened from Recent) can get sound. Add audio from the timeline's Audio button (the panel shows a slim header for a still without sound) or drop an audio file on the app. The picture then becomes a clip: its length is the end of the last audio clip (at least 1 s, at most 15 minutes) and follows the clips as you add, move, trim or remove them. The Picture track is one block labelled with the file name; drag its right edge or type a Length (seconds) to set the length by hand, and Fit to audio goes back to following the audio. A still has no trim handles. It plays with its sound, Audio FX make the look move with the music, and Save video (MP4 with sound) and Save GIF work as for any clip. The length and the sound are saved with the project. Removing the last clip turns the picture back into a plain still unless a length was set by hand.
-- Audio FX: look settings (glow, brightness, contrast, saturation, vividness, minimum brightness, edge strength) and effects made for sound (zoom punch, shake, flash, invert flash, hue shift, RGB split, glow spread, columns) can follow the bass, mids, treble, overall level or beat hits, with an Intensity master (0-300 %), sensitivity and smoothing. Audio FX live in Audio FX regions on the timeline: they only apply while the playhead is on their block (there is no project-wide switch). Choosing a preset, Auto or Add rule with no region under the playhead creates one that fills the free gap around it; Add Audio FX region does the same. 24 ready-made rule sets by genre (Club / EDM, Bass drop, Hip-hop bounce, Rock, Pop, Lo-fi, Acoustic, Cinematic, Ambient) and by effect (Strobe, Zoom punch, Glitch, Hue trip, Invert hit, Heartbeat, Colour wash, Dark pulse, Outline dance, Pixel pump, Detail rush), plus Auto, which measures the track (beat regularity, bass share, dynamics, pauses) and picks and tunes a rule set for it. Hue shift, RGB split and glow spread are also plain look controls. The Columns rule changes the density of the characters (its amount is a percentage change of the Look tab's Columns, -50 = half as many, limited to 0.25x-2x and the slider's range) while the picture and every export keep the size the base Columns give; Auto never picks it, and a video export with a Columns rule keeps the fast frame capture (each captured frame is converted once per grid it needs; a frame whose grid was not prepared is read by seeking). HTML, SVG and copied text use the column count at that moment. The same analysis drives preview and export (PNG, GIF, MP4; HTML and SVG get the colour effects only). Strobe flashes hard; every other preset and Auto keep flashes soft, and the live preview scales zoom, shake and flashes down when the system asks for reduced motion. The Bass, Mid, Treble and Level meters show how far each band is above its own recent level, with extra weight on attacks, so they move on loud, compressed music; Sensitivity is a contrast control (low = only the biggest hits register, high = small movements register).
-- Loop a video: a single video or GIF (not a picture or a sequence) can be made longer than its kept range, for example to carry a long song: type a Length above Kept in the Video row, use Fit to audio, or drag the slim grip after the kept block on the Video track. The picture then plays again from its start (repeats are drawn as dimmer blocks) until that length, up to 15 minutes; the timeline, Audio FX, regions, MP4 and GIF use it, and Reset removes it. Saved with the project; looped projects export through the slower seek path, and the video's own sound plays once. After you add a song, the video follows it automatically: it loops to the end of the last audio clip (the Video row says Follows the audio, with an Undo in the toast). Setting a Length by hand or dragging the grip turns that off (Set by hand); Fit to audio turns it back on.
-- Regions: for any project with a timeline (video, GIF, or a picture with sound) whatever is active is a visible block, and an effect only applies while the playhead is on its block. The Look lane (orange) always shows the Base look as one dashed bar over the whole timeline (the Look tab's settings, used wherever no Look region is); Look regions sit on top of it and replace it between their start and end. The Audio FX lane (purple) holds Audio FX regions, up to 24 of each kind, which never overlap. Click the Base look bar to edit it (a banner under the tabs says what is being edited, and its row has a look preset and Add region here). Add a region at the playhead, drag it or its edges (snapping to the playhead and clip edges), split, duplicate, rename, disable or delete it. Each region has a fade in and a fade out: the effect ramps in and out and blends with the base (numbers and colours mix, switches flip halfway). Selecting a region makes the Presets, Look or Audio FX tab edit that region (Done goes back). A region that ends at the end of the timeline keeps following it when the length changes. A Look region cannot change the layout: columns, characters, font, bold, transparent background and outlines come from the base look (only an Audio FX Columns rule varies the column count, and it keeps the output size), so video export keeps one picture size. Projects saved with the old global Audio FX switch on get them as an Audio FX region over the whole timeline. Regions are saved with the project and used by preview and every export. Audio FX rule sets can be saved with the Save button next to the preset picker (up to 40, kept in this browser, listed under Saved) and applied to a region.
-- Code panel: an editor-style panel over the bottom of the picture (Export tab, for projects with a timeline) in which code is typed out over the length of the video, so a vertical export looks like the art is being programmed live. Ten editor themes (Midnight, Dracula, Monokai, One Dark, Nord, Tokyo Night, GitHub Dark, Solarized Dark, Gruvbox Dark, GitHub Light; the HUD stays light on the art). The picture is built while the code is typed, in one of three build styles: Flow (default: the picture fills continuously with the code, with a ragged edge), Parts (with AI: a faint sketch of the whole picture first, then each part fills in and takes its colour while its code is typed) and Off. The Build select switches between these (Parts is available once the code has parts). The AI's last result is kept with the project: the main button reads Generate with AI, then Regenerate asks first (Regenerate / Keep), so a request is never sent by accident. The code is a text box you can edit, one of three built-in samples, or written by an AI that looks at one frame (Claude or OpenAI, with your own key, called straight from the browser; progress and the result are shown under the buttons, and Cancel stops a request). With Build set to Parts, Generate also asks for the parts, and the frame carries a percent grid (a line every 10 %, numbers on the top and left edges, at most 768 px) so the AI can name where each part is; a small preview shows exactly the frame that will be sent. Parts are listed with an on/off box, a name, a reveal style (Rows, Rise, Sweep, Radial, Scatter) and delete; selecting one shows its boxes on the preview, where you drag to move, drag a corner to resize, use the arrow keys to nudge (Shift for 5 %) and Esc to finish, and Add box / Remove box change how many it has. Height 20-50 %, a HUD with real time and letter count, saved with the project, shown in the preview, PNG, GIF and MP4. Your key stays in this browser (localStorage, never in a project, file, link or preset). Generating sends one small frame of your picture (at most 512 px, or 768 px with the grid, JPEG) to the provider you chose; this is the only picture data the app sends anywhere, and only when you click Generate. Code in `src/ascii/codePanel.ts` and `codeGen.ts`. Typing time: by default the code finishes with the video; switch "Finish with the video" off to set the seconds yourself (the speed is shown): shorter finishes early, longer leaves the code unfinished when the video ends. The picture's build always follows the video, so the picture is complete at the end either way. It works on videos, GIFs, sequences and photos: switching it on for a plain photo gives the photo a length of 10 s (change it on the timeline), so it plays and saves as a video.
-- Text: the Text lane (under Audio FX, "+ Text"; up to 24 texts, never overlapping) has two styles. Overlay (the default) is real text drawn over the finished picture, before the Finish overlays and the watermark: up to 6 lines and 300 characters, size (a percent of the picture height, so every export scale looks the same), 12 system fonts, bold, italic, uppercase, alignment, letter spacing, line height, colour and opacity, outline, shadow, a background box, rotation and fade / typewriter / slide animations in and out (their lengths are the region's fades), with six style presets. Selecting a text opens the side panel's Text tab with all of it and a dashed box on the preview to drag (move), resize by a corner or nudge with the arrow keys; the row under the timeline keeps a one-line field and the Length. Grid (older projects) writes characters into the ASCII cells and is the only style in TXT, HTML and SVG. Overlay text is in PNG, copy image, GIF and MP4 but not in camera recordings. Code in `src/ascii/textDraw.ts`, `textStyle.ts` and `textOverlay.ts`.
-- Ramps: "Ramp over the whole region" in a region's timing sets one fade over its whole length, so the base look turns into the region's look from its start to its end.
-- Project files: "Save as file" on a Recent project downloads it with its files, sound and settings as one `.asciiproj` (a plain zip, `src/ascii/zip.ts` and `src/ascii/projectFile.ts`); "Import project" next to the search adds one to Recent, also in another browser.
-- Batch convert (Open menu): up to 200 pictures are converted with the current look and the Export tab's scale and size, and downloaded as one zip of PNGs.
-- Transparent video: with a transparent background on, the Export tab offers "Save transparent video (WebM)" where the browser can record WebM (Chromium keeps the alpha). It records in real time and has no sound.
-- Camera: next to Record, Original / ASCII chooses what is recorded. ASCII records the picture as shown and downloads the MP4 when stopped.
-- Portal (camera, next to Freeze): hold up both hands and a four-sided window stretches between your index fingers and thumbs, following and tilting with the hands; with one hand (the other holds the phone) it is a small square between that hand's thumb and index finger; small dots mark the fingertips the tracker sees (on screen only); the camera picture stays normal outside it and shows the ASCII art of the same frame inside it (mirroring and crop line up with the preview). Losing the hands for a third of a second closes it. Take photo and Record in ASCII mode capture the composite. Hand tracking is Google's MediaPipe, run in the page; the library, its wasm and the model are served from this site (`public/mediapipe`) and fetched only when Portal is first switched on, never from a third party. Code in `src/ascii/handTracker.ts`, `portal.ts` (maths, tested), `portalDraw.ts` and `src/components/PortalLayer.vue`.
-- Mask (camera, next to Portal): a person-segmentation model (MediaPipe selfie segmenter, run on your device, 250 KB, loaded from this site only when Mask is switched on) shows either you (Person) or the room (Background) as ASCII art and the rest as the normal camera picture; photos and ASCII recordings capture it. Portal and Mask exclude each other. Code in `src/ascii/segmenter.ts` and `src/ascii/portalDraw.ts`.
-- Share screen (empty screen and Open menu, where the browser can capture the screen): your screen, a window or a browser tab as live ASCII art, with Freeze, photo and recording like the camera; not mirrored, and it ends when sharing is stopped.
-- Streamer mode: `/app/?live=camera` or `/app/?live=screen` (optionally with a shared look in the hash) shows only the live ASCII picture, with no interface, for an OBS Browser Source; where the browser wants a click first, a single Start button appears. "Copy live link" in the camera bar makes the link for the current look.
-- Live mic (Audio FX tab): the picture reacts to the sound in the room, on the camera, a screen capture or an open picture or video. It has its own rules and presets (kept in this browser), replaces the timeline's Audio FX regions in the preview, and is not part of the timeline exports. Code in `src/ascii/audio/live.ts`.
-- Your own fonts: add a .ttf, .otf, .woff or .woff2 in the Look tab and the art is drawn with it in the preview and every export (kept in this browser, up to 12 fonts of 5 MB; HTML and SVG fall back to monospace because the font is not embedded). Code in `src/ascii/fonts.ts`.
-- Terminal output: Save ANSI (.ans) writes the current frame with 24-bit colour escapes; Save terminal animation (.sh) writes a self-contained shell script that plays the clip in a terminal (first 30 s, up to 200 frames). Code in `src/ascii/exportAnsi.ts`.
-- Animated HTML: one self-contained file with selectable text that plays and loops in any browser, with no external requests (first 30 s; it pauses in a hidden tab and shows one frame under reduced motion). Code in `src/ascii/exportPlayer.ts`.
-- Share: on devices whose browser can share files, Share in the Export menu and the Export tab sends the picture or clip straight to another app, and every download toast has a Share button.
-- Installable and offline: ASCII Studio is a PWA (`public/manifest.webmanifest`, icons in `public/`); after the first visit it opens offline. A hand-written worker (`public/sw.js`, registered by `src/pwa.ts` in production only) precaches the shell listed in `dist/precache.json` (both pages, hashed JS and CSS, icons; written by a small plugin in `vite.config.ts`), tries the network first for pages so a new deploy arrives on reload, and caches the hand tracker (`/mediapipe`) and hint clips on first use. Demo and hint videos are fetched with Range requests and are not cached, so they need the network.
-- Watermark: PNG, GIF and MP4 exports carry a small 'made with xouyi ASCII' mark in the bottom-right corner; switch it off in the Export tab.
-- Export tab: Size (Size select, Scale unless a size is set), Picture, Video and GIF sections; groups that do not apply to the file are hidden.
-- Look tab: Characters, Colour, Tone, Detail, Glow, Effects and Finish sections, each with its own reset. Finish lays overlays on the finished picture (`src/ascii/finish.ts`): Grain (film grain), Vignette, Scanlines (with a slow roll), Paper (fibres, blotches, unevenness, a warm tone at high values), Dust and scratches (specks, hairs and vertical scratches), Age (lifted blacks, lower contrast, sepia cast) and Light leak (warm light drifting in from an edge), each 0-100 % with 0 = off. A Finish quick pick (None, Old photo, Paper, Newsprint, VHS, CRT, 8 mm film) sets the sliders in one click and reads Custom once they differ. The overlays are drawn after the glyphs and glow, are sized relative to the picture, and appear in the preview, PNG, copy image, GIF and MP4 (not in TXT, HTML or SVG); the animated ones (grain, dust, scanlines, light leak) follow the timeline time in steps, so a frame looks the same in the preview and in every export, and a still picture's are static. Transparent backgrounds stay transparent. Look regions can change and fade them. Every setting has a "!" next to its label: hover, focus or tap it for a card with a short looping clip of the setting being changed and one sentence on what it does (the clips live in `public/hints/`). Header: one-click Export (PNG for stills, MP4 with sound for clips) with the other formats in its menu. On phones the picture and timeline stay pinned at the top (the timeline starts collapsed) and only the settings scroll, with 40 px touch targets and a one-row header.
-- Several files at once: picking or dropping several pictures, GIFs or videos (up to 12) puts them in a row as a sequence (see below).
-- Sequences: "+ Clip" in the timeline header (or "Make a video" after picking several files) puts several pictures, GIFs and videos one after another on the picture track, up to 12. Each boundary has a transition button (Cut, Crossfade, Fade through black, 0.1 to 2 s). A selected clip's row sets a picture's length or a video's in and out, and has Split, Duplicate, Move left, Move right and Delete. On the track, drag a block to reorder it (mouse or pen; a line shows where it lands, Esc cancels), drag its right edge for the length or out point and, for GIFs and videos, its left edge for the in point; the right edge snaps to audio clip edges, beats and the playhead. Blocks show small preview frames of their file. For pictures: Fit to audio ends the sequence with the audio by changing that picture, Spread all gives every picture the same length so the sequence ends with the audio, All copies a length to every picture, On beats puts the cuts on every 1, 2, 4 or 8 beats, and Motion adds a slow zoom in, zoom out or pan left / right over the picture's length (in preview and exports). Apply to all in a transition's popover copies it to every boundary. S on a single video or GIF splits it at the playhead into a two-clip sequence. Clips are fitted to the first clip's size, each video's sound plays at its place, and the whole sequence is saved with the project. With one clip left the project is a plain single file again. Sequences export through the slower seek path.
-- Timeline editing: zoom with the buttons, `+` / `-` / `0` or Ctrl+wheel, down to a fifth of the width so there is room past the end; drag the panel's top edge to resize it (double-click resets); middle-button drag pans. Click an empty lane to move the playhead. While dragging, a line shows what an edge snapped to, a label shows the start or length, and Esc puts everything back. Beat markers (the drum button, on by default with sound) draw the track's beats on the ruler and make clips, regions and trim handles snap to them. Shift+click or Ctrl/Cmd+click selects several audio clips or several sequence clips: selected audio clips move together, and Delete, Duplicate and Split act on all of them. Right-click a clip, a region or the video for its actions. A loop range (Shift+drag on the ruler, or L for the selection; Shift+click or L clears it) makes playback repeat inside it; drag its ends on the ruler to change it or its middle to move it (arrow keys on a focused end: 1/30 s, Shift 1 s; Esc puts it back). It is not saved; with "Loop range only" on in the Export tab, MP4 and GIF cover just that range (regions and sound cut to match).
-- A snowy night demo scene (no file needed); settings are kept in localStorage.
+Built with Vue 3, Tailwind CSS v4 and [elfUI](https://www.npmjs.com/package/@xouyi/elfui) (darkelf theme). The conversion engine in `src/ascii/` is framework-free TypeScript; the interface is in `src/components/`. The app name and author are `APP_NAME` and `APP_AUTHOR` in `src/constants.ts`.
 
 ## Keyboard shortcuts
 
-Space play or pause (anywhere in the timeline too), Left/Right previous or next frame, Home/End start or end, F full screen (Esc leaves it), hold O to show the original, S split, Delete remove and Ctrl+D duplicate the selected clip or region, `[` / `]` trim a video's start or end to the playhead (the physical bracket keys on any layout), `+` / `-` / `0` zoom the timeline in, out or to fit, L loop the selection or clear the loop, Alt while dragging turns snapping off, Ctrl+Z / Ctrl+Shift+Z undo or redo, Ctrl+O open a file, Ctrl+S download the PNG, Ctrl+C copy the text when nothing is selected, ? the list.
+| Keys | Action |
+|---|---|
+| <kbd>Space</kbd> | Play or pause |
+| <kbd>←</kbd> <kbd>→</kbd> | Previous or next frame |
+| <kbd>Home</kbd> <kbd>End</kbd> | Start or end |
+| <kbd>F</kbd> | Full screen, showing only the art (<kbd>Esc</kbd> leaves) |
+| hold <kbd>O</kbd> | Show the original |
+| <kbd>S</kbd> | Split at the playhead |
+| <kbd>Delete</kbd> / <kbd>Ctrl</kbd>+<kbd>D</kbd> | Remove or duplicate the selected clip or region |
+| <kbd>[</kbd> <kbd>]</kbd> | Trim a video's start or end to the playhead |
+| <kbd>+</kbd> <kbd>-</kbd> <kbd>0</kbd> | Zoom the timeline in, out or to fit |
+| <kbd>L</kbd> | Loop the selection, or clear the loop |
+| <kbd>Alt</kbd> while dragging | Turn snapping off |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> | Undo or redo |
+| <kbd>Ctrl</kbd>+<kbd>O</kbd> / <kbd>Ctrl</kbd>+<kbd>S</kbd> | Open a file / download the PNG |
+| <kbd>Ctrl</kbd>+<kbd>C</kbd> | Copy the art as text (when nothing is selected) |
+| <kbd>?</kbd> | Show all shortcuts |
 
-The conversion engine in `src/ascii/` is framework-free; the UI is in `src/components/` (Vue 3, elfUI with the darkelf theme, Tailwind v4).
+The browser's Back button closes an open dialog first, then the open file (back to the start screen), then leaves the app.
 
-## Visit statistics
+## Feature reference
 
-The site records one anonymous entry per visit in the project's Supabase database so that usage can be counted: a random visitor id kept in the browser, the referring site's host name, language, time zone, device class, browser and OS family, screen size and (when the platform provides it) country. No IP address, no user agent string, and never any file, picture, setting or project: those stay on the device.
+The full detail, grouped. Click a group to open it.
 
-Nothing is recorded on localhost, or when the browser sends Do Not Track or Global Privacy Control.
+<details>
+<summary><b>Opening files and projects</b></summary>
 
-Setup: run `supabase/ascii_schema.sql` once in the Supabase SQL editor. It creates the `ascii` schema (tables `visitors` and `visits`, report views `daily_stats`, `top_referrers`, `by_country`, `by_device`, `totals`) with row level security on and no policies; the publishable key in the browser can only call `public.ascii_track_visit()`. The client code is `src/analytics/visit.ts`.
+- **Input:** PNG, JPG, WebP, AVIF, GIF (and animated WebP/AVIF), MP4, WebM, MOV. File picker, drag and drop anywhere on the page, and paste with Ctrl+V. Several files at once (up to 12) become a sequence.
+- **Recent:** every file you open is kept in this browser (IndexedDB) with its settings and a thumbnail, so you can come back, keep editing and export again. Search, rename and remove projects in the sidebar (an overlay on small screens). A project's name is only a label; exports keep the original file name. Files up to 250 MB, the 30 most recent.
+- **Project files:** "Save as file" on a Recent project downloads it with its files, sound and settings as one `.asciiproj` (a plain zip, `src/ascii/zip.ts` and `src/ascii/projectFile.ts`). "Import project" next to the search adds one to Recent, also in another browser.
+- **Batch convert** (Open menu): up to 200 pictures converted with the current look and the Export tab's scale and size, downloaded as one zip of PNGs.
+- **Landing handoff:** a file dropped on the landing page (or chosen with "Choose a file") is stored with `src/ascii/handoff.ts` and opened by `/app/?open=handoff`. Old share links (`/#look=...`) are forwarded to `/app/#look=...`.
+- **Demos:** a snowy night scene, the same scene with four look regions, and a five-picture sequence. No file needed.
+- **Undo and redo** of every settings change and everything on the timeline: audio clips, regions, Audio FX, crop, trim, loop, a picture's length, and a sequence's order, lengths, trims and transitions. A drag is one step. Opening another file starts a new history.
+
+</details>
+
+<details>
+<summary><b>Presets and looks</b></summary>
+
+- **Presets:** 31 built-in looks in six groups (Colour, Tinted, Mono, Outline, Retro, Vintage), each rendered from your own file. Defined in `PRESETS` in `src/ascii/settings.ts`. Hovering a card shows that look on the preview without applying it. The dice button applies a random look. After you change a preset's settings, the Look tab offers Revert.
+- **Your own presets:** save the current look, rename, update, duplicate and delete (with undo), import and export as JSON. Kept in localStorage. Copy link makes a URL that opens the app with that look (the look travels in the URL hash and never reaches a server).
+- **Look tab sections:** Characters, Colour, Tone, Detail, Glow, Effects and Finish, each with its own reset. Every setting has a "!" card with a short looping clip of it being changed (`public/hints/`).
+- **Colour:** colour, mono and palette modes (warm amber, snow blue, sakura pink, Matrix green, dusk, or a custom three-colour palette); background colour, transparent background, glow and invert.
+- **Characters:** standard, detailed, blocks, dots and circles, binary, katakana or your own text, sorted by measured ink density in the chosen font. Add your own .ttf, .otf, .woff or .woff2 (up to 12 fonts of 5 MB, `src/ascii/fonts.ts`).
+- **Tone and detail:** brightness, contrast, gamma, saturation, Floyd-Steinberg and ordered (Bayer) dithering.
+- **Outlines:** Off, Edges over shading or Edges only, found on a grid twice as fine as the cells and drawn with `|`, `-`, `/` and `\`.
+- **Finish** (`src/ascii/finish.ts`): Grain, Vignette, Scanlines, Paper, Dust and scratches, Age and Light leak, each 0-100 %, with quick picks (Old photo, Paper, Newsprint, VHS, CRT, 8 mm film). Drawn after the glyphs and glow; animated ones follow the timeline so a frame looks the same in the preview and every export.
+
+</details>
+
+<details>
+<summary><b>Timeline, sound and regions</b></summary>
+
+- **Transport:** one panel under the preview plays videos, GIFs and the demo: play/pause, time, scrubbing, a preview-volume button (what you hear, never the export) and Mix.
+- **Trim:** the Video track is the kept range with a handle on each side. Handles snap to the playhead and clip edges (Alt turns snapping off), move with the arrow keys (1/30 s, Shift 1 s), and reset with a double-click. The cut-off parts are dimmed and still show the waveform.
+- **Audio clips:** up to 16, moved, trimmed, split (S), duplicated, deleted, faded, muted and set louder or quieter. The video's own sound has its own handles, fades, mute and volume.
+- **Picture with sound:** a still picture that gets sound becomes a clip as long as the audio (1 s to 15 minutes), and saves as MP4 with sound or GIF.
+- **Loop a video:** a single video or GIF can run longer than its kept range (up to 15 minutes) to carry a long song. After you add a song the video follows it automatically.
+- **Regions:** the Look lane shows the base look as a dashed bar; look regions sit on top and replace it between their start and end, with fade in and out. Audio FX regions (up to 24, never overlapping) apply only while the playhead is on them. Selecting a region makes the Presets, Look or Audio FX tab edit it (Done goes back). A look region cannot change the layout (columns, characters, font, bold, transparent background, outlines), so a video export keeps one picture size. "Ramp over the whole region" fades the base into the region over its whole length.
+- **Audio FX:** look settings and sound effects (zoom punch, shake, flash, invert flash, hue shift, RGB split, glow spread, columns) follow bass, mids, treble, level or beats, with Intensity, sensitivity and smoothing. 24 rule sets by genre and by effect, plus Auto, which measures the track and picks one. The live preview tones down zoom, shake and flashes when the system asks for reduced motion. Rule sets can be saved (up to 40).
+- **Live mic** (Audio FX tab): the picture reacts to the sound in the room, on the camera, a screen capture or an open file (`src/ascii/audio/live.ts`).
+- **Text:** up to 24 texts on the Text lane. Overlay text (6 lines, 300 characters, 12 system fonts, outline, shadow, box, rotation, fade, typewriter and slide animations, six style presets) is edited in the Text tab and dragged on the preview. Grid text writes into the ASCII cells and is the only style in TXT, HTML and SVG (`src/ascii/textDraw.ts`, `textStyle.ts`, `textOverlay.ts`).
+- **Sequences:** up to 12 pictures, GIFs and videos in a row with Cut, Crossfade or Fade through black transitions. Drag to reorder, drag edges to set lengths and in points, snap to audio edges and beats. Fit to audio, Spread all, On beats (cut every 1, 2, 4 or 8 beats) and Motion (slow zoom or pan) for pictures.
+- **Editing:** zoom with the buttons, `+` / `-` / `0` or Ctrl+wheel; drag the panel's top edge to resize it (or focus it and use the arrow keys); middle-button drag pans. Beat markers make everything snap to the beat. Shift or Ctrl/Cmd+click selects several clips. Right-click for actions. A loop range (Shift+drag on the ruler, or L) repeats playback; with "Loop range only" on, MP4 and GIF cover just that range.
+
+</details>
+
+<details>
+<summary><b>Code panel</b></summary>
+
+- An editor-style panel over the bottom of the picture, in the **Code** tab, in which code is typed out over the length of the video, so a vertical export looks like the art is being programmed live. Works on videos, GIFs, sequences and photos (a photo gets a 10 s length when it is switched on).
+- Ten editor themes (Midnight, Dracula, Monokai, One Dark, Nord, Tokyo Night, GitHub Dark, Solarized Dark, Gruvbox Dark, GitHub Light), height 20-50 %, and a HUD with the real time and letter count.
+- **Build styles:** Flow (the picture fills with the code, with a ragged edge), Parts (a faint sketch first, then each part fills in and takes its colour while its code is typed) and Off.
+- **The code:** type it, use one of the built-in samples, or let an AI write it from one frame (Claude or OpenAI, with your own key, called straight from the browser). With Parts, the AI also names the parts on a percent grid; parts are listed with a reveal style (Rows, Rise, Sweep, Radial, Scatter) and their boxes can be moved and resized on the preview.
+- **Typing time:** by default the code finishes with the video; switch "Finish with the video" off to set the seconds yourself. The picture is always complete at the end.
+- **Privacy:** your key stays in this browser (localStorage, never in a project, file, link or preset). Generating sends one small JPEG frame (at most 512 px, or 768 px with the grid) to the provider you chose. This is the only picture data the app ever sends, and only when you click Generate. Code in `src/ascii/codePanel.ts` and `codeGen.ts`.
+
+</details>
+
+<details>
+<summary><b>Export and sizes</b></summary>
+
+- **Picture:** PNG at 1x to 4x (the canvas is capped at 8192 px a side), copy image, TXT, copy text, HTML, SVG, Copy HTML and ANSI (.ans, 24-bit colour).
+- **Video:** MP4 encoded frame by frame with WebCodecs (workers render the frames; real-time MediaRecorder is the fallback), H.264 High up to 4K at Standard, High or Maximum quality, with the estimated file size. Frames are converted to BT.709 limited-range I420 by the app (chroma weighted by brightness, so small bright glyphs keep their colour). Transparent WebM where the browser can record it.
+- **Animation:** GIF (up to 720 px wide), a terminal animation (.sh, first 30 s, up to 200 frames, `src/ascii/exportAnsi.ts`) and a self-contained animated HTML file (`src/ascii/exportPlayer.ts`).
+- **Sizes:** Original, Free, and ready-made sizes with their real pixels for profile photos, Spotify (album cover, Canvas), Discord, YouTube, Instagram, TikTok, X and Twitch (`SIZE_PRESETS` in `src/ascii/frames.ts`). A size crops the project to that ratio; drag the preview or use the X/Y sliders to place it. Spotify Canvas warns when the clip is not 3 to 8 s.
+- **Header Export:** one click saves a PNG for a still or an MP4 with sound for a clip; the menu has the other formats.
+- **Share** sends the file straight to another app on devices that can share files. A small "made with xouyi ASCII" watermark can be switched off in the Export tab.
+
+</details>
+
+<details>
+<summary><b>Camera, screen and QR codes</b></summary>
+
+- **Camera:** your webcam as live, mirrored ASCII with every look and preset. Freeze, Take photo (saved to Recent) and Record (up to 2 minutes, Original or ASCII) that opens as a normal video project. Needs HTTPS or localhost; the stream never leaves the page.
+- **Portal:** hold up your hands and a window between your fingers shows the ASCII version of the room. Hand tracking is MediaPipe, served from this site (`public/mediapipe`) and loaded only when Portal is switched on (`src/ascii/handTracker.ts`, `portal.ts`, `portalDraw.ts`).
+- **Mask:** a person-segmentation model shows you or the room as ASCII and the rest as the normal picture (`src/ascii/segmenter.ts`).
+- **Share screen:** your screen, a window or a tab as live ASCII, with the same photo and recording tools.
+- **Streamer mode:** `/app/?live=camera` or `/app/?live=screen` shows only the live picture for an OBS Browser Source. "Copy live link" in the camera bar makes the link for the current look.
+- **QR codes:** type text or a link, optionally add a picture, and the code opens like a picture drawn with block characters, so looks and exports apply. A badge re-checks after every change whether the code still scans. While a code is open the app shows only the settings that keep it readable (`src/ascii/qr.ts`, `src/ascii/qrScan.ts`).
+
+</details>
+
+<details>
+<summary><b>Offline, privacy and visit statistics</b></summary>
+
+- **Installable and offline:** a PWA (`public/manifest.webmanifest`). A hand-written worker (`public/sw.js`, registered by `src/pwa.ts` in production) precaches the shell listed in `dist/precache.json` (written by a small plugin in `vite.config.ts`) and tries the network first for pages, so a new deploy arrives on reload. Demo and hint videos need the network.
+- **Visit statistics:** one anonymous entry per visit in a Supabase database: a random visitor id kept in the browser, the referring host, language, time zone, device class, browser and OS family, screen size and country when available. No IP address, no user agent string, and never any file, picture, setting or project. Nothing is recorded on localhost or when the browser sends Do Not Track or Global Privacy Control.
+- **Setup:** run `supabase/ascii_schema.sql` once in the Supabase SQL editor. It creates the `ascii` schema (tables `visitors` and `visits`, views `daily_stats`, `top_referrers`, `by_country`, `by_device`, `totals`) with row level security on and no policies; the browser's publishable key can only call `public.ascii_track_visit()`. Client code: `src/analytics/visit.ts`.
+
+</details>
+
+---
+
+<div align="center">
+<sub>Made by <b>xouyi</b></sub>
+</div>

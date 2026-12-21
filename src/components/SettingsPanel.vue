@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import { ElfButton, ElfTabs, ElfTabsContent, ElfTabsList, ElfTabsTrigger } from '@xouyi/elfui'
+import { AudioLines, CodeXml, Download, LayoutGrid, QrCode, SlidersHorizontal, Type } from '@lucide/vue'
 import type { Settings } from '../ascii/settings'
 import type { FrameSource } from '../ascii/source'
 import { activeFxRegion, baseLook, clearRegionSelection, editingFxRegion, editingLookRegion, editingTextRegion, effectiveRegionEnd, hasAudio, timelineDuration } from '../composables/useAudioTimeline'
@@ -54,6 +55,10 @@ watch(editingTextRegion, (r) => {
  * What the tab edits, shown on the tabs where it matters. Look / Presets (timeline projects): the selected look region (with
  * Done) or the base look. Audio FX: the selected region (with Done) or the one under the playhead; nothing when there is none.
  */
+// Icon over label with an underline on the active tab: six tabs fit 380 px without crowding, and each reads at a glance.
+const TAB =
+  'relative h-12 min-w-0 flex-1 flex-col gap-1 rounded-md border-0 px-1 text-[11px] leading-none hover:bg-accent/50 data-[state=active]:bg-transparent data-[state=active]:shadow-none ' +
+  "after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:rounded-full after:bg-transparent after:transition-colors after:content-[''] data-[state=active]:after:bg-foreground"
 const TONES = {
   look: { box: 'border-track-look/50 bg-track-look/10', dot: 'bg-track-look' },
   fx: { box: 'border-track-fx/50 bg-track-fx/10', dot: 'bg-track-fx' },
@@ -81,14 +86,14 @@ const banner = computed((): { tone: keyof typeof TONES; done: boolean; text: str
     <!-- Stays at the top of the scrolling panel. Sticky offsets are measured inside the panel's padding, so the bar is
          pulled up by that padding (-top-3) to sit flush with the edge and hide what scrolls under it. -->
     <div ref="bar" class="sticky -top-3 z-20 -mx-3 -mt-3 bg-background px-3 pt-3 pb-2">
-      <ElfTabsList aria-label="Setting groups" class="w-full max-lg:h-11">
-        <ElfTabsTrigger v-if="qrActive" value="qr" class="flex-1">QR</ElfTabsTrigger>
-        <ElfTabsTrigger v-else value="presets" class="flex-1">Presets</ElfTabsTrigger>
-        <ElfTabsTrigger value="look" class="flex-1">Look</ElfTabsTrigger>
-        <ElfTabsTrigger v-if="audioFx" value="audiofx" class="flex-1">Audio FX</ElfTabsTrigger>
-        <ElfTabsTrigger v-if="editingTextRegion" value="text" class="flex-1">Text</ElfTabsTrigger>
-        <ElfTabsTrigger v-if="codeTab" value="code" class="flex-1">Code</ElfTabsTrigger>
-        <ElfTabsTrigger value="export" class="flex-1">Export</ElfTabsTrigger>
+      <ElfTabsList aria-label="Setting groups" class="h-auto w-full gap-0.5 rounded-none border-b border-border bg-transparent p-0">
+        <ElfTabsTrigger v-if="qrActive" value="qr" :class="TAB"><QrCode aria-hidden="true" />QR</ElfTabsTrigger>
+        <ElfTabsTrigger v-else value="presets" :class="TAB"><LayoutGrid aria-hidden="true" />Presets</ElfTabsTrigger>
+        <ElfTabsTrigger value="look" :class="TAB"><SlidersHorizontal aria-hidden="true" />Look</ElfTabsTrigger>
+        <ElfTabsTrigger v-if="audioFx" value="audiofx" :class="TAB"><AudioLines aria-hidden="true" />Audio FX</ElfTabsTrigger>
+        <ElfTabsTrigger v-if="editingTextRegion" value="text" :class="TAB"><Type aria-hidden="true" />Text</ElfTabsTrigger>
+        <ElfTabsTrigger v-if="codeTab" value="code" :class="TAB"><CodeXml aria-hidden="true" />Code</ElfTabsTrigger>
+        <ElfTabsTrigger value="export" :class="TAB"><Download aria-hidden="true" />Export</ElfTabsTrigger>
       </ElfTabsList>
       <div
         v-if="banner"
