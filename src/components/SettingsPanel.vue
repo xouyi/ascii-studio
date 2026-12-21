@@ -15,6 +15,7 @@ import TextTab from './TextTab.vue'
 // Tabs that are not open at start are their own chunks (App.vue fetches them at idle time).
 const ExportTab = defineAsyncComponent(() => import('./ExportTab.vue'))
 const ReactiveTab = defineAsyncComponent(() => import('./ReactiveTab.vue'))
+const CodePanelSection = defineAsyncComponent(() => import('./CodePanelSection.vue'))
 const QrTab = defineAsyncComponent(() => import('./QrTab.vue'))
 
 const settings = defineModel<Settings>({ required: true })
@@ -24,7 +25,9 @@ const props = defineProps<{ source: FrameSource | null }>()
 /** Audio FX need a timeline or sound, or any open source (Live mic works on a camera, a screen and a still too); a QR code has none. */
 const bar = ref<HTMLElement | null>(null)
 const audioFx = computed(() => !qrActive.value && (timelineDuration.value > 0 || hasAudio.value || !!props.source))
-/** The shown tab: Audio FX falls back to Look while it is unavailable, without touching the stored choice. */
+/** The Code tab needs a source that is not live (a camera or screen has no timeline to type along) and no QR code. */
+const codeTab = computed(() => !!props.source && !props.source.live && !qrActive.value)
+/** The shown tab: Audio FX and Code fall back to Look while they are unavailable, without touching the stored choice. */
 const active = computed({
   get: (): SettingsTab => {
     const t = settingsTab.value
@@ -32,6 +35,7 @@ const active = computed({
     if (qrActive.value) return t === 'look' || t === 'export' ? t : 'qr'
     if (t === 'qr') return 'presets'
     if (t === 'text') return editingTextRegion.value ? 'text' : 'look'
+    if (t === 'code') return codeTab.value ? t : 'look'
     return t === 'audiofx' && !audioFx.value ? 'look' : t
   },
   set: (v: string) => {
@@ -68,7 +72,7 @@ const banner = computed((): { tone: keyof typeof TONES; done: boolean; text: str
   if (qrActive.value || (active.value !== 'presets' && active.value !== 'look')) return null
   const r = editingLookRegion.value
   if (r) return { tone: 'look', done: true, text: r.name ? `${r.name} · ${range(r)}` : `Look region · ${range(r)}` }
-  return timelineDuration.value > 0 ? { tone: 'look', done: false, text: 'Base look · whole video' } : null
+  return null
 })
 </script>
 
@@ -83,6 +87,7 @@ const banner = computed((): { tone: keyof typeof TONES; done: boolean; text: str
         <ElfTabsTrigger value="look" class="flex-1">Look</ElfTabsTrigger>
         <ElfTabsTrigger v-if="audioFx" value="audiofx" class="flex-1">Audio FX</ElfTabsTrigger>
         <ElfTabsTrigger v-if="editingTextRegion" value="text" class="flex-1">Text</ElfTabsTrigger>
+        <ElfTabsTrigger v-if="codeTab" value="code" class="flex-1">Code</ElfTabsTrigger>
         <ElfTabsTrigger value="export" class="flex-1">Export</ElfTabsTrigger>
       </ElfTabsList>
       <div
@@ -107,6 +112,7 @@ const banner = computed((): { tone: keyof typeof TONES; done: boolean; text: str
       <ReactiveTab />
     </ElfTabsContent>
     <ElfTabsContent v-if="editingTextRegion" value="text" class="pt-2"><TextTab :region="editingTextRegion" /></ElfTabsContent>
+    <ElfTabsContent v-if="codeTab && source" value="code" class="pt-3"><CodePanelSection :source="source" /></ElfTabsContent>
     <ElfTabsContent value="export" class="pt-3"><ExportTab :source="source" :settings="baseLook ?? settings" /></ElfTabsContent>
   </ElfTabs>
 </template>

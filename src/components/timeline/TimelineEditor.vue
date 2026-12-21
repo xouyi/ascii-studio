@@ -721,6 +721,15 @@ function rzEnd(e: PointerEvent) {
   }
   saveHeight()
 }
+/** ArrowUp grows the lanes, ArrowDown shrinks them, 16 px a step. */
+function rzKey(e: KeyboardEvent) {
+  if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || !scrollEl.value) return
+  e.preventDefault()
+  e.stopPropagation() // the panel's own key handler must not also act on it
+  const h0 = customH.value ?? scrollEl.value.getBoundingClientRect().height
+  customH.value = Math.min(maxH(), Math.max(MIN_H, h0 + (e.key === 'ArrowUp' ? 16 : -16)))
+  saveHeight()
+}
 function rzReset() {
   customH.value = null
   saveHeight()
@@ -754,6 +763,10 @@ onBeforeUnmount(() => {
       role="separator"
       aria-orientation="horizontal"
       aria-label="Resize timeline"
+      tabindex="0"
+      :aria-valuemin="MIN_H"
+      :aria-valuenow="Math.round(customH ?? MIN_H)"
+      @keydown="rzKey"
       @pointerdown="rzDown"
       @pointermove="rzMove"
       @pointerup="rzEnd"
@@ -786,7 +799,7 @@ onBeforeUnmount(() => {
           <ElfTooltipContent>Volume (listening only, not exported)</ElfTooltipContent>
         </ElfTooltip>
         <ElfPopoverContent class="flex w-60 items-center gap-2 p-3">
-          <ElfButton size="icon" variant="ghost" class="size-7 shrink-0" :aria-label="previewMuted ? 'Unmute' : 'Mute'" :aria-pressed="previewMuted" @click="toggleMute()">
+          <ElfButton size="icon" variant="ghost" class="size-7 shrink-0 max-lg:size-9" :aria-label="previewMuted ? 'Unmute' : 'Mute'" :aria-pressed="previewMuted" @click="toggleMute()">
             <VolumeX v-if="silent" class="size-4" />
             <Volume2 v-else class="size-4" />
           </ElfButton>

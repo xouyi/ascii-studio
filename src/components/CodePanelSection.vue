@@ -45,8 +45,7 @@ const onFile = (e: Event) => {
 </script>
 
 <template>
-  <section class="grid min-w-0 grid-cols-1 gap-3 border-t border-border pt-4" aria-labelledby="export-code">
-    <h3 id="export-code" class="text-xs font-medium text-muted-foreground">Code panel</h3>
+  <section class="grid min-w-0 grid-cols-1 gap-3" aria-label="Code panel">
     <SwitchField v-model="on" label="Code panel" />
     <template v-if="on">
       <SelectField v-model="theme" label="Theme" :options="THEMES" />

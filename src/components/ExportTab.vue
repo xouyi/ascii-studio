@@ -14,7 +14,6 @@ import { activePreset, chooseFrame, frameCrop } from '../composables/useFrame'
 import { hasAudio, loopRange, timelineDuration } from '../composables/useAudioTimeline'
 import { qrActive } from '../composables/useQr'
 import { ChevronDown, Info } from '@lucide/vue'
-import CodePanelSection from './CodePanelSection.vue'
 import SelectField from './SelectField.vue'
 import SizeSelect from './SizeSelect.vue'
 import SwitchField from './SwitchField.vue'
@@ -147,8 +146,6 @@ const onGif = () => props.source && saveGifNow(props.source, props.settings)
         </ElfDropdownMenuContent>
       </ElfDropdownMenu>
     </section>
-
-    <CodePanelSection v-if="!source.live && !qrActive" :source="source" />
 
     <section v-if="source.isAnimated" class="grid min-w-0 grid-cols-1 gap-3 border-t border-border pt-4" aria-labelledby="export-video">
       <h3 id="export-video" class="text-xs font-medium text-muted-foreground">Video</h3>

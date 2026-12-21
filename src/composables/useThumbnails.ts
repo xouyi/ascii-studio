@@ -208,6 +208,13 @@ export function useThumbnails(opts: Opts) {
   const vThumb: Directive<HTMLCanvasElement, string> = {
     mounted(el, b) {
       canvases.set(el, { look: b.value, key: '' })
+      // The palette shows before the first draw.
+      const p = opts.looks().find((x) => x.id === b.value)
+      const ctx = el.getContext('2d')
+      if (p && ctx) {
+        ctx.fillStyle = presetSettings(p, opts.settings()).bgColor
+        ctx.fillRect(0, 0, el.width, el.height)
+      }
       const o = observer()
       if (o) o.observe(el)
       else visible.add(el)

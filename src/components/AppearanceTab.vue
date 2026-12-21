@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, useId } from 'vue'
-import { Plus, Trash2 } from '@lucide/vue'
+import { Plus, Trash2, Undo2 } from '@lucide/vue'
 import { ElfButton, ElfInput, ElfLabel, ElfRadioGroup, ElfRadioGroupItem, ElfTooltip, ElfTooltipContent, ElfTooltipTrigger, toast } from '@xouyi/elfui'
 import { isUserFontId } from '../ascii/fonts'
 import { useFonts } from '../composables/useFonts'
@@ -8,8 +8,9 @@ import { FINISH_PICKS, matchFinishPick } from '../ascii/finish'
 import { sectionDefaults, type SectionId } from '../ascii/lookSections'
 import { REGION_LOCKED_KEYS } from '../ascii/regions'
 import { baseLook, editingLookRegion } from '../composables/useAudioTimeline'
+import { lastPreset, lookActive } from '../composables/useLookPreview'
 import { QR_FREE_KEYS, qrActive, qrStartLook } from '../composables/useQr'
-import { CHARSETS, CUSTOM_PALETTE_ID, DEFAULT_SETTINGS, FONTS, PALETTES, type ColorMode, type DitherMode, type EdgeMode, type Settings } from '../ascii/settings'
+import { CHARSETS, CUSTOM_PALETTE_ID, DEFAULT_SETTINGS, FONTS, PALETTES, presetSettings, type ColorMode, type DitherMode, type EdgeMode, type Settings } from '../ascii/settings'
 import ColorField from './ColorField.vue'
 import HintButton from './HintButton.vue'
 import SelectField from './SelectField.vue'
@@ -98,6 +99,14 @@ const free = (partial: Partial<Settings>): Partial<Settings> =>
 // While a QR code is open only its colours and the Finish overlays are shown (QR_FREE_KEYS); "reset" goes back to the look the code
 // started with, never to the app defaults (those would turn the code into a picture).
 const qr = qrActive
+const edited = computed(() => (lastPreset.value && !lookActive(lastPreset.value, s.value) ? lastPreset.value : null))
+function revert() {
+  const p = edited.value
+  if (!p) return
+  const next: Partial<Settings> = presetSettings(p, s.value)
+  if (region.value) for (const k of REGION_LOCKED_KEYS) delete next[k]
+  Object.assign(s.value, next)
+}
 const defaultsOf = (id: SectionId): Partial<Settings> => {
   const d = sectionDefaults(id)
   if (!qr.value || !qrStartLook.value) return d
@@ -115,6 +124,10 @@ function resetAll() {
 
 <template>
   <div class="grid">
+    <div v-if="edited" class="mb-2 flex items-center justify-between gap-2 text-xs">
+      <span class="truncate text-muted-foreground">{{ edited.label }}</span>
+      <ElfButton variant="ghost" size="sm" class="h-7 shrink-0 max-lg:h-10" @click="revert"><Undo2 class="size-3.5" aria-hidden="true" />Revert</ElfButton>
+    </div>
     <SettingsSection v-if="!region && !qr" v-model:open="open.characters.value" title="Characters" :dirty="dirty('characters')" @reset="reset('characters')">
       <SliderField v-model="s.cols" hint="cols" label="Columns" :min="40" :max="300" :step="2" :default-value="DEFAULT_SETTINGS.cols" />
       <SelectField v-model="charset" hint="charset" label="Character set" :options="charsetOptions" />

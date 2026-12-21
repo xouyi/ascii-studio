@@ -43,6 +43,7 @@ import { runBatch } from './composables/useBatch'
 import { useProjectHistory } from './composables/useProjectHistory'
 import { QR_FREE_KEYS, qrActive, qrHandlers, qrForm, qrParams, qrScan, qrStartLook } from './composables/useQr'
 import { settingsTab } from './composables/useSettingsTab'
+import { demoRequest, hoverLook } from './composables/useLookPreview'
 
 const settings = reactive(loadSettings())
 baseLook.value = settings
@@ -417,7 +418,13 @@ async function restoreAudio(p: Project, token: number) {
 }
 
 let awaitingFirstFrame = false
+/** The loadToken of a built-in scene waiting for its first frame; any other open bumps loadToken and drops it. */
+let demoToken = -1
 function onShown() {
+  if (demoToken === loadToken) {
+    demoToken = -1
+    loading.value = false
+  }
   if (!awaitingFirstFrame) return
   awaitingFirstFrame = false
   scheduleProjectSave(400)
@@ -799,9 +806,18 @@ type DemoName = 'night' | 'looks' | 'sequence'
 const DEMO_NAMES: readonly string[] = ['night', 'looks', 'sequence']
 
 /** The night scene (the procedural demo source). Never saved to Recent. */
-function openNight() {
-  loadToken++
-  loading.value = false
+function openNight(name = 'Night scene') {
+  const token = ++loadToken
+  demoToken = token
+  loading.value = true
+  loadingName.value = name
+  // Safety net: a preview that never shows a frame must not leave the overlay on.
+  setTimeout(() => {
+    if (demoToken === token && token === loadToken) {
+      demoToken = -1
+      loading.value = false
+    }
+  }, 8000)
   void closeProject()
   setSource(createDemoSource())
   resetHistory()
@@ -809,7 +825,7 @@ function openNight() {
 
 /** The night scene with four Look regions on the timeline (built with the same functions the timeline's buttons use). */
 async function openLooks() {
-  openNight()
+  openNight('Look changes')
   await nextTick() // the timeline store learns the scene's length from the source watcher
   if (!(timelineDuration.value > 0)) return
   const looks: { preset: string; start: number; end: number }[] = [
@@ -869,6 +885,13 @@ function openDemo(name: DemoName = 'night') {
   else if (name === 'sequence') void openPictureSequence()
   else openNight()
 }
+
+// The Presets tab asks for the night scene when there is no source yet (the applied look stays: openNight does not touch settings).
+watch(demoRequest, (d) => {
+  if (!d) return
+  demoRequest.value = null
+  openDemo(d)
+})
 
 /** A source that is not a file (camera): shown as is, never saved to Recent. */
 async function openSource(next: FrameSource) {
@@ -1965,7 +1988,7 @@ onBeforeUnmount(() => {
   <ElfConfigProvider locale="en">
     <ElfTooltipProvider>
       <div v-if="liveKind" class="fixed inset-0 flex items-center justify-center" :style="{ background: settings.bgColor }">
-        <PreviewStage v-if="source && base" ref="stage" kiosk :source="source" :base="base" :edit="edit" :settings="settings" @shown="onShown" />
+        <PreviewStage v-if="source && base" ref="stage" kiosk :source="source" :base="base" :edit="edit" :settings="hoverLook ?? settings" @shown="onShown" />
         <ElfButton v-else-if="liveStart" @click="startLive">Start</ElfButton>
         <p v-else-if="liveError" class="px-4 text-center text-xs text-neutral-500">{{ liveError }}</p>
       </div>
@@ -2073,10 +2096,10 @@ onBeforeUnmount(() => {
           </aside>
           <section class="relative flex min-h-0 min-w-0 shrink-0 flex-col lg:flex-1 gap-2 overflow-x-hidden p-3 [&>*]:min-w-0" aria-label="Preview">
             <template v-if="source && base">
-              <PreviewStage ref="stage" :source="source" :base="base" :edit="edit" :settings="settings" @shown="onShown" @crop="onCrop" @recorded="onRecorded" />
+              <PreviewStage ref="stage" :source="source" :base="base" :edit="edit" :settings="hoverLook ?? settings" @shown="onShown" @crop="onCrop" @recorded="onRecorded" />
               <TimelineEditor v-if="!qr" />
             </template>
-            <EmptyState v-else @pick="onPickMany" @demo="openDemo" @source="openSource" @qr="openQrDialog" />
+            <EmptyState v-else :loading="loading" @pick="onPickMany" @demo="openDemo" @source="openSource" @qr="openQrDialog" />
             <div v-if="loading" class="absolute inset-3 z-10 flex flex-col items-center justify-center gap-3 rounded-xl bg-background/80 p-4 text-center">
               <ElfSpinner size="lg" label="Loading file" />
               <span class="max-w-full truncate text-sm text-muted-foreground">{{ loadingName }}</span>

@@ -12,6 +12,7 @@ const emit = defineEmits<{ select: [] }>()
     class="group grid w-full cursor-pointer gap-1.5 rounded-lg border bg-card p-1.5 text-left outline-none transition-colors hover:border-ring focus-visible:ring-2 focus-visible:ring-ring"
     :class="active ? 'border-primary bg-accent ring-1 ring-primary' : 'border-border'"
     :aria-pressed="active"
+    :aria-label="label"
     @click="emit('select')"
   >
     <slot />

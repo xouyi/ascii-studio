@@ -10,6 +10,7 @@ import type { FrameSource } from '../ascii/source'
 
 // `source` hands the app a ready-made source that does not come from a file (for example a camera).
 const emit = defineEmits<{ pick: [files: File[]]; demo: [name: 'night' | 'looks' | 'sequence']; source: [source: FrameSource]; qr: [] }>()
+defineProps<{ loading?: boolean }>()
 const files = ref<File[]>([])
 
 watch(files, (list) => {
@@ -21,9 +22,9 @@ watch(files, (list) => {
 })
 
 const DEMOS = [
-  { name: 'night', label: 'Night scene' },
-  { name: 'looks', label: 'Look changes' },
-  { name: 'sequence', label: 'Picture sequence' },
+  { name: 'night', label: 'Night scene', short: 'Night' },
+  { name: 'looks', label: 'Look changes', short: 'Looks' },
+  { name: 'sequence', label: 'Picture sequence', short: 'Sequence' },
 ] as const
 
 const canCamera = cameraSupported
@@ -61,9 +62,10 @@ function onReject(items: { file: File; message: string }[]) {
         </ElfFileUpload>
       </div>
       <div class="grid grid-cols-3 gap-2">
-        <ElfButton v-for="d in DEMOS" :key="d.name" variant="outline" class="max-lg:h-10" @click="emit('demo', d.name)">
+        <ElfButton v-for="d in DEMOS" :key="d.name" variant="outline" class="max-lg:h-10" :disabled="loading" :aria-label="d.label" @click="emit('demo', d.name)">
           <Play class="size-4 shrink-0" aria-hidden="true" />
-          <span class="truncate">{{ d.label }}</span>
+          <span class="truncate sm:hidden" aria-hidden="true">{{ d.short }}</span>
+          <span class="truncate max-sm:hidden" aria-hidden="true">{{ d.label }}</span>
         </ElfButton>
       </div>
       <div class="grid auto-cols-fr grid-flow-col gap-2">

@@ -1,17 +1,19 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
 import {
   ElfButton, ElfDropdownMenu, ElfDropdownMenuContent, ElfDropdownMenuItem, ElfDropdownMenuSeparator, ElfDropdownMenuTrigger,
   ElfTooltip, ElfTooltipContent, ElfTooltipTrigger, toast,
 } from '@xouyi/elfui'
-import { ChevronRight, Copy, Download, Ellipsis, FileJson, Link, Pencil, Plus, RefreshCw, Trash2, Upload } from '@lucide/vue'
+import { ChevronRight, Copy, Dices, Download, Ellipsis, FileJson, Link, Pencil, Plus, RefreshCw, Trash2, Upload } from '@lucide/vue'
 import { downloadBlob } from '../ascii/export'
-import { isPresetActive, PRESET_GROUPS, PRESETS, presetSettings, type Preset, type Settings } from '../ascii/settings'
+import { PRESET_GROUPS, PRESETS, presetSettings, type Preset, type Settings } from '../ascii/settings'
 import type { FrameSource } from '../ascii/source'
 import { MAX_USER_PRESETS, PresetFileError, toPreset } from '../ascii/userPresets'
-import { REGION_LOCKED_KEYS, REGION_LOOK_KEYS } from '../ascii/regions'
+import { REGION_LOCKED_KEYS } from '../ascii/regions'
 import { baseLook, editingLookRegion } from '../composables/useAudioTimeline'
 import { applyLinkOnLoad, copyLookLink } from '../composables/useShareLink'
+import { demoRequest, hoverLook, lastPreset, lookActive, pickOther } from '../composables/useLookPreview'
+import { busy as exportBusy } from '../composables/useExport'
 import { useThumbnails } from '../composables/useThumbnails'
 import { useUserPresets } from '../composables/useUserPresets'
 import PresetCard from './PresetCard.vue'
@@ -30,21 +32,46 @@ const { vThumb, refresh } = useThumbnails({ source: () => props.source, settings
 watch(() => user.presets.value, refresh, { flush: 'post' })
 
 // ---------------------------------------------------------------- active state
-/** In a region only the keys it may change count. */
-function lookActive(p: Preset): boolean {
-  if (!editingLookRegion.value) return isPresetActive(p, s.value)
-  const want = presetSettings(p, s.value)
-  return REGION_LOOK_KEYS.every((k) => want[k] === s.value[k])
+const activeLooks = computed(() => new Set(allLooks.value.filter((p) => lookActive(p, s.value)).map((p) => p.id)))
+
+/** The settings a preset gives here (a look region cannot change the layout keys: they stay as they are). */
+function lookFor(p: Preset): Partial<Settings> {
+  const next: Partial<Settings> = presetSettings(p, s.value)
+  if (editingLookRegion.value) for (const k of REGION_LOCKED_KEYS) delete next[k]
+  return next
 }
-const activeLooks = computed(() => new Set(allLooks.value.filter((p) => lookActive(p)).map((p) => p.id)))
 
 function apply(p: Preset) {
-  const next: Partial<Settings> = presetSettings(p, s.value)
-  // A look region cannot change the layout keys: they stay as they are.
-  if (editingLookRegion.value) for (const k of REGION_LOCKED_KEYS) delete next[k]
-  Object.assign(s.value, next)
+  Object.assign(s.value, lookFor(p))
+  lastPreset.value = p
 }
 
+function onSelect(p: Preset) {
+  endHover()
+  apply(p)
+  if (!props.source) demoRequest.value = 'night'
+}
+
+function shuffle() {
+  endHover()
+  const p = pickOther(allLooks.value, activeLooks.value)
+  if (p) onSelect(p)
+}
+
+// Hover preview: the stage shows the look after a short pause; the settings are never written.
+const canHover = window.matchMedia('(hover: hover) and (pointer: fine)').matches
+let hoverTimer = 0
+function endHover() {
+  clearTimeout(hoverTimer)
+  hoverLook.value = null
+}
+function startHover(p: Preset) {
+  if (!canHover || exportBusy.value) return
+  clearTimeout(hoverTimer)
+  hoverTimer = window.setTimeout(() => (hoverLook.value = { ...s.value, ...lookFor(p) }), 120)
+}
+watch(() => props.source, endHover)
+onBeforeUnmount(endHover)
 
 // ---------------------------------------------------------------- collapsible groups (all open on load, nothing remembered)
 try {
@@ -184,10 +211,25 @@ async function onImportFile(e: Event) {
 <template>
   <div ref="root" class="grid gap-4" @keydown="onKey" @focusin="onFocusIn">
     <div class="flex items-center gap-1.5">
-      <ElfButton variant="outline" size="sm" class="h-8 flex-1 max-lg:h-10" @click="openSave">
-        <Plus class="size-3.5" aria-hidden="true" />
-        Save current look
-      </ElfButton>
+      <ElfTooltip>
+        <ElfTooltipTrigger as-child>
+          <span class="flex-1">
+            <ElfButton variant="outline" size="sm" class="h-8 w-full max-lg:h-10" :disabled="activeLooks.size > 0" @click="openSave">
+              <Plus class="size-3.5" aria-hidden="true" />
+              Save current look
+            </ElfButton>
+          </span>
+        </ElfTooltipTrigger>
+        <ElfTooltipContent v-if="activeLooks.size > 0">Change the look first</ElfTooltipContent>
+      </ElfTooltip>
+      <ElfTooltip>
+        <ElfTooltipTrigger as-child>
+          <ElfButton variant="outline" size="icon" class="size-8 shrink-0 max-lg:size-10" aria-label="Random look" @click="shuffle">
+            <Dices class="size-3.5" aria-hidden="true" />
+          </ElfButton>
+        </ElfTooltipTrigger>
+        <ElfTooltipContent>Random look</ElfTooltipContent>
+      </ElfTooltip>
       <ElfTooltip>
         <ElfTooltipTrigger as-child>
           <ElfButton variant="outline" size="icon" class="size-8 shrink-0 max-lg:size-10" aria-label="Copy link to current look" @click="copyLookLink(s, 'the current look')">
@@ -225,7 +267,7 @@ async function onImportFile(e: Event) {
       <h3 id="presets-yours" class="text-xs font-medium text-muted-foreground">Yours</h3>
       <ul class="grid grid-cols-2 gap-2" aria-labelledby="presets-yours">
         <li v-for="p in userItems" :key="p.id" class="relative">
-          <PresetCard :label="p.label" :active="activeLooks.has(p.id)" :card-key="`look:${p.id}`" :tabindex="tab(`look:${p.id}`)" @select="apply(p)">
+          <PresetCard :label="p.label" :active="activeLooks.has(p.id)" :card-key="`look:${p.id}`" :tabindex="tab(`look:${p.id}`)" @select="onSelect(p)" @pointerenter="startHover(p)" @pointerleave="endHover">
             <canvas v-thumb="p.id" class="block aspect-video w-full rounded-md object-contain" aria-hidden="true" />
           </PresetCard>
 <ElfDropdownMenu>
@@ -282,7 +324,7 @@ async function onImportFile(e: Event) {
       </h3>
       <ul v-show="isOpen(g.group)" :id="`presets-g-${g.group}`" class="grid grid-cols-2 gap-2">
         <li v-for="p in g.list" :key="p.id">
-          <PresetCard :label="p.label" :active="activeLooks.has(p.id)" :card-key="`look:${p.id}`" :tabindex="tab(`look:${p.id}`)" @select="apply(p)">
+          <PresetCard :label="p.label" :active="activeLooks.has(p.id)" :card-key="`look:${p.id}`" :tabindex="tab(`look:${p.id}`)" @select="onSelect(p)" @pointerenter="startHover(p)" @pointerleave="endHover">
             <canvas v-thumb="p.id" class="block aspect-video w-full rounded-md object-contain" aria-hidden="true" />
           </PresetCard>
         </li>
