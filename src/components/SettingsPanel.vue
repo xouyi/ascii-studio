@@ -6,6 +6,7 @@ import type { Settings } from '../ascii/settings'
 import type { FrameSource } from '../ascii/source'
 import { activeFxRegion, baseLook, clearRegionSelection, editingFxRegion, editingLookRegion, editingTextRegion, effectiveRegionEnd, hasAudio, timelineDuration } from '../composables/useAudioTimeline'
 import { isTyping } from '../composables/keys'
+import { editMode } from '../composables/useEditMode'
 import { qrActive } from '../composables/useQr'
 import { searchOpen } from '../composables/useSettingsSearch'
 import { settingsTab, type SettingsTab } from '../composables/useSettingsTab'
@@ -35,9 +36,9 @@ function onSearchKey(e: KeyboardEvent) {
 onMounted(() => window.addEventListener('keydown', onSearchKey))
 onBeforeUnmount(() => window.removeEventListener('keydown', onSearchKey))
 
-/** Audio FX need a timeline or sound, or any open source (Live mic works on a camera, a screen and a still too); a QR code has none. */
+/** Audio FX are a video thing (none in Image mode). They need a timeline or sound, or any open source (Live mic works on a camera, a screen and a still too); a QR code has none. */
 const bar = ref<HTMLElement | null>(null)
-const audioFx = computed(() => !qrActive.value && (timelineDuration.value > 0 || hasAudio.value || !!props.source))
+const audioFx = computed(() => !qrActive.value && editMode.value === 'video' && (timelineDuration.value > 0 || hasAudio.value || !!props.source))
 /** The Code tab needs a source that is not live (a camera or screen has no timeline to type along) and no QR code. */
 const codeTab = computed(() => !!props.source && !props.source.live && !qrActive.value)
 /** The shown tab: Audio FX and Code fall back to Look while they are unavailable, without touching the stored choice. */

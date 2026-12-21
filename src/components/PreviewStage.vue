@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, toRaw, watch } from 'vue'
-import { ElfButton, ElfDropdownMenu, ElfDropdownMenuContent, ElfDropdownMenuItem, ElfDropdownMenuSeparator, ElfDropdownMenuTrigger, ElfImageCompare, ElfSlider, ElfToggle, ElfToggleGroup, ElfToggleGroupItem, ElfTooltip, ElfTooltipContent, ElfTooltipTrigger } from '@xouyi/elfui'
-import { Camera, Check, ChevronDown, Crop, Link, Maximize, PersonStanding, Play, RotateCcw, Scan, Snowflake, SquareSplitHorizontal, Video, X } from '@lucide/vue'
+import { ElfButton, ElfImageCompare, ElfSlider, ElfToggle, ElfToggleGroup, ElfToggleGroupItem, ElfTooltip, ElfTooltipContent, ElfTooltipTrigger } from '@xouyi/elfui'
+import { Camera, Crop, Link, Maximize, PersonStanding, Play, RotateCcw, Scan, Snowflake, SquareSplitHorizontal, Video, X } from '@lucide/vue'
 import {
   CROP_HANDLES,
   cloneEdit,
@@ -43,7 +43,6 @@ import { busy, downloadPng, saveBlob, shareOpts } from '../composables/useExport
 import { baseName, copyText, downloadBlob, fileOf } from '../ascii/export'
 import { shareUrlFor } from '../ascii/shareLink'
 import { qrActive } from '../composables/useQr'
-import { clearLookB, lookB, pinLookB } from '../composables/useCompareLook'
 import { AudioPlayer } from '../ascii/audio/player'
 import {
   audioSpec, clipPcm, editingTextRegion, effectiveRegionEnd, loopRange, originalPcm, previewSettings, playhead, previewMuted, previewVolume, shapedEnvelopes, timelineDuration, transport, transportHandlers,
@@ -72,10 +71,6 @@ const held = ref(false)
 const divider = ref(50)
 /** Full screen shows nothing but the art, so the divider only exists outside it. */
 const comparing = computed(() => compare.value && !fullscreen.value)
-/** What the left side of the divider shows: the original picture, or the same frame in the pinned look B. */
-const compareMode = ref<'original' | 'b'>('original')
-/** Look B needs a second render per frame, so it is off for live sources and QR codes (their frames are not ours to hold). */
-const compareB = computed(() => comparing.value && compareMode.value === 'b' && !!lookB.value && !qrActive.value && !props.source.live)
 const showOriginal = computed(() => comparing.value || held.value)
 /** How much of the frame the original covers: all of it, up to the divider, or none. */
 const split = computed(() => (held.value ? 100 : comparing.value ? divider.value : 0))
@@ -262,7 +257,6 @@ const HANDLE_LABEL: Record<CropHandle, string> = {
   w: 'Crop handle, left',
 }
 let preview: PreviewRenderer | null = null
-let previewB: PreviewRenderer | null = null
 let lastInfo = ''
 let drawing: FrameSource | null = null
 /** The canvas shows a frame changed by Audio FX; such a frame is no project thumbnail. */
@@ -300,24 +294,6 @@ function drawOriginal() {
   src.draw(ctx, pw, ph)
 }
 
-/** The look-B side: the same frame through a second renderer (own worker) into the left canvas. A busy worker drops this frame, so B only lags, never blocks. */
-function setCompareMode(m: 'original' | 'b') {
-  compareMode.value = m
-  compare.value = true
-}
-
-function drawLookB() {
-  const c = originalEl.value
-  const look = lookB.value
-  if (!c || !look) return
-  if (!previewB) {
-    previewB = new PreviewRenderer(c)
-    previewB.onIdle = requestRender
-  }
-  const fast = props.source.isAnimated && props.source.playing
-  previewB.draw(shownSource.value, stampFinishTime(look, props.source.isAnimated ? props.source.time : 0), box.w, box.h, window.devicePixelRatio || 1, fast ? PLAYING_PIXELS : PREVIEW_PIXELS)
-}
-
 function render() {
   raf = 0
   const canvas = canvasEl.value
@@ -326,8 +302,7 @@ function render() {
   // paused, stills and settled changes get the full one.
   const fast = props.source.isAnimated && props.source.playing
   try {
-    if (compareB.value && !held.value) drawLookB()
-    else if (showOriginal.value) drawOriginal()
+    if (showOriginal.value) drawOriginal()
     // Held O hides the art completely, so there is nothing to draw behind the original.
     if (!held.value) {
       // `drawing` is what the frame now in flight shows; a dropped frame leaves it as it was.
@@ -652,25 +627,9 @@ onBeforeUnmount(() => {
   cancelAnimationFrame(raf)
   preview?.dispose()
   preview = null
-  previewB?.dispose()
-  previewB = null
 })
 
 watch(() => props.source, bind)
-// Leaving look B (or closing the stage) frees its worker; the next B compare makes a new one.
-watch(compareB, (on) => {
-  if (!on) {
-    previewB?.dispose()
-    previewB = null
-  }
-  requestRender()
-})
-watch(lookB, requestRender)
-// B belongs to the picture it was pinned on.
-watch(() => props.base, () => {
-  clearLookB()
-  compareMode.value = 'original'
-})
 // Another source took over (a file was loaded, the camera was replaced): drop the recording.
 watch(() => props.source, () => {
   cancelRecording(true)
@@ -1007,43 +966,14 @@ function fmt(t: number): string {
         </ElfTooltipTrigger>
         <ElfTooltipContent>Crop</ElfTooltipContent>
       </ElfTooltip>
-      <div class="flex items-center">
-        <ElfTooltip>
-          <ElfTooltipTrigger as-child>
-            <ElfToggle v-model="compare" class="size-8 rounded-r-none px-0 max-lg:size-10" :class="compare ? 'bg-primary/15 text-primary ring-1 ring-primary/50 hover:bg-primary/20 hover:text-primary' : ''" :aria-label="compareMode === 'b' ? 'Compare with look B' : 'Compare with original'">
-              <SquareSplitHorizontal class="size-4" aria-hidden="true" />
-            </ElfToggle>
-          </ElfTooltipTrigger>
-          <ElfTooltipContent>{{ compareMode === 'b' ? 'Compare with look B' : 'Compare with original (hold O for original only)' }}</ElfTooltipContent>
-        </ElfTooltip>
-        <ElfDropdownMenu>
-          <ElfTooltip>
-            <ElfTooltipTrigger as-child>
-              <ElfDropdownMenuTrigger as-child>
-                <ElfButton variant="ghost" size="icon" class="h-8 w-5 rounded-l-none max-lg:h-10 max-lg:w-6" aria-label="Compare options">
-                  <ChevronDown class="size-3.5" aria-hidden="true" />
-                </ElfButton>
-              </ElfDropdownMenuTrigger>
-            </ElfTooltipTrigger>
-            <ElfTooltipContent>Compare options</ElfTooltipContent>
-          </ElfTooltip>
-          <ElfDropdownMenuContent align="end">
-            <ElfDropdownMenuItem @select="setCompareMode('original')">
-              <Check class="size-4" :class="compareMode === 'original' ? '' : 'invisible'" aria-hidden="true" />
-              Compare with original
-            </ElfDropdownMenuItem>
-            <ElfDropdownMenuItem :disabled="!lookB || qrActive || source.live" @select="setCompareMode('b')">
-              <Check class="size-4" :class="compareMode === 'b' ? '' : 'invisible'" aria-hidden="true" />
-              Compare with look B
-            </ElfDropdownMenuItem>
-            <ElfDropdownMenuSeparator />
-            <ElfDropdownMenuItem @select="pinLookB(settings)">
-              <span class="size-4" aria-hidden="true" />
-              Pin current look as B
-            </ElfDropdownMenuItem>
-          </ElfDropdownMenuContent>
-        </ElfDropdownMenu>
-      </div>
+      <ElfTooltip>
+        <ElfTooltipTrigger as-child>
+          <ElfToggle v-model="compare" class="size-8 px-0 max-lg:size-10" :class="compare ? 'bg-primary/15 text-primary ring-1 ring-primary/50 hover:bg-primary/20 hover:text-primary' : ''" aria-label="Compare with original">
+            <SquareSplitHorizontal class="size-4" aria-hidden="true" />
+          </ElfToggle>
+        </ElfTooltipTrigger>
+        <ElfTooltipContent>Compare with original (hold O for original only)</ElfTooltipContent>
+      </ElfTooltip>
       <ElfTooltip>
         <ElfTooltipTrigger as-child>
           <ElfButton variant="ghost" size="icon" class="size-8 max-lg:size-10" aria-label="Full screen" @click="toggleFullscreen">
@@ -1115,8 +1045,7 @@ function fmt(t: number): string {
         </template>
       </ElfImageCompare>
       <div v-if="comparing" class="pointer-events-none absolute inset-0 m-auto flex items-start justify-between p-2 text-[11px] font-medium" :style="{ width: `${frame.w}px`, height: `${frame.h}px` }" aria-hidden="true">
-        <span class="rounded bg-background/70 px-1.5 py-0.5 text-foreground">{{ compareB ? 'B' : 'Original' }}</span>
-        <span v-if="compareMode === 'b'" class="rounded bg-background/70 px-1.5 py-0.5 text-foreground">Now</span>
+        <span class="rounded bg-background/70 px-1.5 py-0.5 text-foreground">Original</span>
       </div>
       <!-- Decorative size chip: only while a pointer hovers the preview (not on touch devices, not in full screen). -->
       <span

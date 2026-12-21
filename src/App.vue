@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import {
-  ElfBadge, ElfButton, ElfConfigProvider, ElfDropdownMenu, ElfDropdownMenuContent, ElfDropdownMenuItem, ElfDropdownMenuShortcut, ElfDropdownMenuTrigger, ElfSheet, ElfSheetContent, ElfSheetDescription, ElfSheetHeader, ElfSheetTitle, ElfSpinner, ElfToaster, ElfTooltip, ElfTooltipContent, ElfTooltipProvider, ElfTooltipTrigger, toast,
+  ElfBadge, ElfButton, ElfConfigProvider, ElfDropdownMenu, ElfDropdownMenuContent, ElfDropdownMenuItem, ElfDropdownMenuSeparator, ElfDropdownMenuShortcut, ElfDropdownMenuTrigger, ElfSheet, ElfSheetContent, ElfSheetDescription, ElfSheetHeader, ElfSheetTitle, ElfSpinner, ElfToaster, ElfTooltip, ElfTooltipContent, ElfTooltipProvider, ElfTooltipTrigger, toast,
 } from '@xouyi/elfui'
-import { Camera, ChevronDown, CircleCheck, FolderOpen, Images, Keyboard, LoaderCircle, MonitorUp, PanelLeft, QrCode, Redo2, TriangleAlert, Undo2 } from '@lucide/vue'
-import { APP_NAME, APP_AUTHOR, ACCEPT } from './constants'
+import { Camera, ChevronDown, CircleCheck, Clapperboard, FolderOpen, House, Keyboard, LoaderCircle, MonitorUp, PanelLeft, QrCode, Redo2, TriangleAlert, Undo2 } from '@lucide/vue'
+import { APP_NAME, APP_AUTHOR, ACCEPT, IMAGE_ACCEPT } from './constants'
 import { loadSettings, presetSettings, PRESETS, saveSettings, type Settings } from './ascii/settings'
 import { AsciiPipeline } from './ascii/pipeline'
 import type { QrMade, QrMode, QrParams } from './ascii/qr'
@@ -19,7 +19,10 @@ import PreviewStage from './components/PreviewStage.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import RecentList from './components/RecentList.vue'
 import QuickExport from './components/QuickExport.vue'
-import { hasFiles, selectMediaFiles } from './ascii/mediaFiles'
+import ImageSetStrip from './components/ImageSetStrip.vue'
+import { MAX_BATCH } from './ascii/batch'
+import { editMode, imageSet, type EditMode } from './composables/useEditMode'
+import { hasFiles, mediaKind, selectMediaFiles } from './ascii/mediaFiles'
 import { frameCrop, frameHandlers, type FrameChoice } from './composables/useFrame'
 import { cameraStarting, cameraSupported, screenSupported, startCamera } from './composables/useCamera'
 import { createCameraSource } from './ascii/camera'
@@ -100,13 +103,6 @@ const { canUndo, canRedo, undo, redo, reset: resetHistoryRaw, restoring: undoing
 })
 const dragging = ref(false)
 const fileInput = ref<HTMLInputElement>()
-const batchInput = ref<HTMLInputElement>()
-function onPickBatch(e: Event) {
-  const input = e.target as HTMLInputElement
-  const files = Array.from(input.files ?? [])
-  input.value = ''
-  void runBatch(files, settings, !qr.value)
-}
 let dragDepth = 0
 let loadToken = 0
 
@@ -421,6 +417,7 @@ async function restoreAudio(p: Project, token: number) {
     if (token !== audioToken) return
     const clips = spec.clips.filter((c) => bufs.has(c.id))
     resetAudio({ ...spec, clips }, bufs, kept)
+    if (clips.length > 0) editMode.value = 'video' // a picture with sound is a video
     const lost = spec.clips.length - clips.length
     if (lost > 0) toast.warning(lost === 1 ? '1 audio clip could not be restored.' : `${lost} audio clips could not be restored.`, { description: 'The file is missing or cannot be decoded. The other clips are back.' })
   } finally {
@@ -739,6 +736,9 @@ function setSource(next: FrameSource, saved?: EditSpec | null) {
   base.value = next
   loadFullAudio(next)
   Object.assign(edit, fitEdit(saved, next))
+  // Image = a plain still; anything else (or a still with a set length) is video. Sound and "Make a video" switch it later.
+  editMode.value = isStillImage(next) && !edit.seq && edit.length == null ? 'image' : 'video'
+  imageSet.value = []
   rebuild()
   prev?.dispose()
   if (next.isAnimated) next.play()
@@ -768,6 +768,7 @@ function closeSource() {
   audioRestoring = false
   resetAudio()
   base.value = null
+  imageSet.value = []
   Object.assign(edit, defaultEdit())
   rebuild()
   prev?.dispose() // also stops a camera / screen stream
@@ -1815,25 +1816,59 @@ function openFiles(files: File[]): boolean {
   // A mixed drop opens the pictures or videos first; the sounds go onto the timeline once that worked.
   void (async () => {
     const ok = media.files.length > 1 ? await openAsSequence(media.files) : (await openFile(media.files[0]!)) === 'ok'
+    if (ok) editMode.value = 'video'
     if (ok && sounds.length > 0) await addDroppedAudio(sounds)
   })()
   return true
 }
-function onPickMany(files: File[]) {
+const isStill = (f: File) => mediaKind(f) === 'image'
+/** A drop or paste is an Image job when it is only stills and nothing is open or the Image editor is. */
+const imageIntent = (files: File[]) => files.length > 0 && files.every(isStill) && (!base.value || editMode.value === 'image')
+
+/** Stills in the Image editor: one opens, several become an image set (the first is shown). */
+async function openImages(files: File[]) {
+  const stills = files.filter(isStill).slice(0, MAX_BATCH)
+  if (stills.length < files.length) toast.info('Only still pictures open here. Use Video for clips.')
+  if (stills.length === 0) return
+  if ((await openFile(stills[0]!)) === 'ok' && editMode.value === 'image' && stills.length > 1) imageSet.value = stills
+}
+
+/** One file in the Video editor: a still opens with the timeline. */
+async function openAsVideo(f: File) {
+  if ((await openFile(f)) === 'ok') editMode.value = 'video'
+}
+
+/** A picture of the set: same look, the set stays (openFile's setSource clears it). */
+async function openFromSet(f: File) {
+  const set = imageSet.value
+  if ((await openFile(f, undefined, false, { ...settings })) === 'ok') imageSet.value = set
+}
+
+/** "Start screen" is the browser Back from the editor (onPopState closes the project). */
+const backToStart = () => history.back()
+
+/** "Make a video": the open picture gets a timeline; a set becomes a sequence of its pictures. */
+async function makeVideo() {
+  const set = imageSet.value
+  if (set.length > 1 ? await openAsSequence(set) : true) editMode.value = 'video'
+}
+
+function onPickMany(files: File[], mode?: EditMode) {
+  if (mode ? mode === 'image' : imageIntent(files)) return void openImages(files)
   if (openFiles(files)) return
   const f = files[0]
   if (f && qr.value && isAudioFile(f)) {
     toast.info(QR_BLOCKED)
     return
   }
-  if (f) void openFile(f)
+  if (f) void openAsVideo(f)
 }
 
 function onPick(e: Event) {
   const input = e.target as HTMLInputElement
   const files = Array.from(input.files ?? [])
   input.value = ''
-  onPickMany(files)
+  onPickMany(files, base.value ? editMode.value : undefined)
 }
 
 function onDragEnter(e: DragEvent) {
@@ -1865,6 +1900,10 @@ async function addDroppedAudio(files: File[]) {
     toast.info('Sound cannot be added to the live camera.')
     return
   }
+  if (editMode.value === 'image') {
+    editMode.value = 'video'
+    toast.info('Switched to video.')
+  }
   for (const f of files) {
     if (!(await addClipFromFile(f))) break // the reason is toasted from the store's error
   }
@@ -1877,9 +1916,10 @@ function onDrop(e: DragEvent) {
   const files = Array.from(e.dataTransfer?.files ?? [])
   const f = files[0]
   if (!f) return
+  if (imageIntent(files)) return void openImages(files)
   if (openFiles(files)) return
   if (isAudioFile(f)) void addDroppedAudio(files.filter(isAudioFile))
-  else void openFile(f)
+  else void openAsVideo(f)
 }
 function onPaste(e: ClipboardEvent) {
   const t = e.target as HTMLElement | null
@@ -1887,7 +1927,7 @@ function onPaste(e: ClipboardEvent) {
   const f = Array.from(e.clipboardData?.files ?? []).find((x) => x.type.startsWith('image/') || x.type.startsWith('video/'))
   if (f) {
     e.preventDefault()
-    void openFile(f)
+    onPickMany([f])
   }
 }
 
@@ -2072,6 +2112,7 @@ onBeforeUnmount(() => {
             <template v-if="projectName">
               <span class="mx-1 font-normal text-muted-foreground max-sm:hidden" aria-hidden="true">/</span>
               <span class="inline-block max-w-[16rem] truncate align-bottom text-sm font-normal text-muted-foreground max-sm:hidden" :title="projectName">{{ projectName }}</span>
+              <ElfBadge variant="outline" class="ml-2 align-bottom max-sm:hidden">{{ editMode === 'image' ? 'Image' : 'Video' }}</ElfBadge>
             </template>
           </h1>
           <div class="flex items-center gap-1">
@@ -2125,24 +2166,34 @@ onBeforeUnmount(() => {
               <ElfDropdownMenuContent align="end" class="max-w-[calc(100vw-1rem)]">
                 <ElfDropdownMenuItem :disabled="loading" @select="fileInput?.click()">
                   <FolderOpen class="size-4" aria-hidden="true" />
-                  Open files
+                  {{ editMode === 'image' ? 'Open images…' : 'Open video or clips…' }}
                   <ElfDropdownMenuShortcut>Ctrl+O</ElfDropdownMenuShortcut>
                 </ElfDropdownMenuItem>
-                <ElfDropdownMenuItem v-if="cameraSupported && !source.live" :disabled="loading || cameraStarting" @select="useCamera">
-                  <Camera class="size-4" aria-hidden="true" />
-                  Camera
-                </ElfDropdownMenuItem>
-                <ElfDropdownMenuItem v-if="screenSupported && !source.live" :disabled="loading || cameraStarting" @select="shareScreen">
-                  <MonitorUp class="size-4" aria-hidden="true" />
-                  Share screen
-                </ElfDropdownMenuItem>
-                <ElfDropdownMenuItem v-if="!qr" :disabled="loading" @select="openQrDialog">
-                  <QrCode class="size-4" aria-hidden="true" />
-                  QR code
-                </ElfDropdownMenuItem>
-                <ElfDropdownMenuItem :disabled="exportBusy !== null" @select="batchInput?.click()">
-                  <Images class="size-4" aria-hidden="true" />
-                  Batch convert…
+                <template v-if="editMode === 'image'">
+                  <ElfDropdownMenuItem v-if="!qr" :disabled="loading" @select="openQrDialog">
+                    <QrCode class="size-4" aria-hidden="true" />
+                    QR code
+                  </ElfDropdownMenuItem>
+                  <ElfDropdownMenuSeparator v-if="!qr" />
+                  <ElfDropdownMenuItem v-if="!qr" :disabled="loading" @select="makeVideo">
+                    <Clapperboard class="size-4" aria-hidden="true" />
+                    Make a video
+                  </ElfDropdownMenuItem>
+                </template>
+                <template v-else>
+                  <ElfDropdownMenuItem v-if="cameraSupported && !source.live" :disabled="loading || cameraStarting" @select="useCamera">
+                    <Camera class="size-4" aria-hidden="true" />
+                    Camera
+                  </ElfDropdownMenuItem>
+                  <ElfDropdownMenuItem v-if="screenSupported && !source.live" :disabled="loading || cameraStarting" @select="shareScreen">
+                    <MonitorUp class="size-4" aria-hidden="true" />
+                    Share screen
+                  </ElfDropdownMenuItem>
+                </template>
+                <ElfDropdownMenuSeparator />
+                <ElfDropdownMenuItem @select="backToStart">
+                  <House class="size-4" aria-hidden="true" />
+                  Start screen
                 </ElfDropdownMenuItem>
               </ElfDropdownMenuContent>
             </ElfDropdownMenu>
@@ -2157,8 +2208,9 @@ onBeforeUnmount(() => {
           </aside>
           <section class="relative flex min-h-0 min-w-0 shrink-0 flex-col lg:flex-1 gap-2 overflow-x-hidden p-3 [&>*]:min-w-0" aria-label="Preview">
             <template v-if="source && base">
+              <ImageSetStrip v-if="editMode === 'image' && imageSet.length > 1" :files="imageSet" :current="base.name" :busy="exportBusy !== null" @open="openFromSet" @export-all="runBatch(imageSet, settings, !qr)" />
               <PreviewStage ref="stage" :source="source" :base="base" :edit="edit" :settings="hoverLook ?? settings" @shown="onShown" @crop="onCrop" @recorded="onRecorded" />
-              <TimelineEditor v-if="!qr" />
+              <TimelineEditor v-if="!qr && editMode === 'video'" />
             </template>
             <EmptyState v-else :loading="loading" @pick="onPickMany" @demo="openDemo" @source="openSource" @qr="openQrDialog" />
             <div v-if="loading" class="absolute inset-3 z-10 flex flex-col items-center justify-center gap-3 rounded-xl bg-background/80 p-4 text-center">
@@ -2185,8 +2237,7 @@ onBeforeUnmount(() => {
             </div>
           </ElfSheetContent>
         </ElfSheet>
-        <input ref="fileInput" type="file" multiple class="hidden" :accept="ACCEPT" aria-label="Choose file" @change="onPick" />
-        <input ref="batchInput" type="file" multiple class="hidden" accept=".png,.jpg,.jpeg,.webp,.avif,.bmp" aria-label="Choose pictures to convert" @change="onPickBatch" />
+        <input ref="fileInput" type="file" multiple class="hidden" :accept="base && editMode === 'image' ? IMAGE_ACCEPT : ACCEPT" aria-label="Choose file" @change="onPick" />
 
         <div
           v-if="dragging"

@@ -1,25 +1,31 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { reactive } from 'vue'
 import { ElfButton, ElfFileUpload, toast } from '@xouyi/elfui'
-import { Camera, MonitorUp, Play, QrCode } from '@lucide/vue'
+import { Camera, Film, Image, MonitorUp, Play, QrCode } from '@lucide/vue'
+import { MAX_BATCH } from '../ascii/batch'
 import { MAX_SEQ_CLIPS } from '../ascii/sequenceTimeline'
-import { ACCEPT } from '../constants'
+import { ACCEPT, IMAGE_ACCEPT } from '../constants'
+import type { EditMode } from '../composables/useEditMode'
 import { cameraStarting, cameraSupported, screenSupported, startCamera } from '../composables/useCamera'
 
 import type { FrameSource } from '../ascii/source'
 
 // `source` hands the app a ready-made source that does not come from a file (for example a camera).
-const emit = defineEmits<{ pick: [files: File[]]; demo: [name: 'night' | 'looks' | 'sequence']; source: [source: FrameSource]; qr: [] }>()
+const emit = defineEmits<{ pick: [files: File[], mode: EditMode]; demo: [name: 'night' | 'looks' | 'sequence']; source: [source: FrameSource]; qr: [] }>()
 defineProps<{ loading?: boolean }>()
-const files = ref<File[]>([])
+const picked = reactive<Record<EditMode, File[]>>({ image: [], video: [] })
 
-watch(files, (list) => {
-  // Only react to a real pick. Clearing the list assigns a new array, which runs this watcher
-  // again; resetting an already empty list would do that forever (production Vue does not stop it).
+const CARDS = [
+  { mode: 'image', title: 'Image', hint: 'PNG, JPG, WebP, AVIF', icon: Image, accept: IMAGE_ACCEPT, max: MAX_BATCH },
+  { mode: 'video', title: 'Video', hint: 'MP4, WebM, MOV, GIF, or pictures as clips', icon: Film, accept: ACCEPT, max: MAX_SEQ_CLIPS },
+] as const
+
+function onFiles(mode: EditMode, list: File[]) {
+  // Only react to a real pick: clearing the list below calls this again with an empty one.
   if (list.length === 0) return
-  files.value = []
-  emit('pick', list)
-})
+  picked[mode] = []
+  emit('pick', list, mode)
+}
 
 const DEMOS = [
   { name: 'night', label: 'Night scene', short: 'Night' },
@@ -41,11 +47,10 @@ async function shareScreen() {
   if (source) emit('source', source)
 }
 
-const zone = ref<HTMLDivElement>()
-/** A click anywhere on the drop zone opens the file picker, not only on the "browse" button. */
+/** A click anywhere on a drop zone opens the file picker, not only on the "browse" button. */
 function onZoneClick(e: MouseEvent) {
   if ((e.target as HTMLElement).closest('button, a, input, label')) return
-  zone.value?.querySelector<HTMLInputElement>('input[type=file]')?.click()
+  ;(e.currentTarget as HTMLElement).querySelector<HTMLInputElement>('input[type=file]')?.click()
 }
 
 function onReject(items: { file: File; message: string }[]) {
@@ -55,11 +60,14 @@ function onReject(items: { file: File; message: string }[]) {
 
 <template>
   <div class="flex flex-1 items-center justify-center overflow-y-auto rounded-xl border border-border bg-card p-3 sm:p-8">
-    <div class="m-auto grid w-full max-w-lg gap-3 sm:gap-4">
-      <div ref="zone" class="cursor-pointer" @click="onZoneClick">
-        <ElfFileUpload v-model="files" dropzone-class="max-sm:py-4" :accept="ACCEPT" multiple :max-files="MAX_SEQ_CLIPS" label="Upload file" @reject="onReject">
-          PNG, JPG, WebP, AVIF, GIF, MP4, WebM, MOV
-        </ElfFileUpload>
+    <div class="m-auto grid w-full max-w-2xl gap-3 sm:gap-4">
+      <div class="grid gap-3 sm:grid-cols-2">
+        <div v-for="c in CARDS" :key="c.mode" class="grid cursor-pointer gap-2" @click="onZoneClick">
+          <h2 class="flex items-center gap-2 text-sm font-medium"><component :is="c.icon" class="size-4" aria-hidden="true" />{{ c.title }}</h2>
+          <ElfFileUpload :model-value="picked[c.mode]" dropzone-class="max-sm:py-4" :accept="c.accept" multiple :max-files="c.max" :label="`Upload ${c.title.toLowerCase()}`" @update:model-value="onFiles(c.mode, $event)" @reject="onReject">
+            {{ c.hint }}
+          </ElfFileUpload>
+        </div>
       </div>
       <div class="grid grid-cols-3 gap-2">
         <ElfButton v-for="d in DEMOS" :key="d.name" variant="outline" class="max-lg:h-10" :disabled="loading" :aria-label="d.label" @click="emit('demo', d.name)">
