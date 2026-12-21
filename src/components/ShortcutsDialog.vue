@@ -26,6 +26,7 @@ const allRows: { keys: string[][]; label: string; timeline?: boolean }[] = [
   { keys: [[mod, 'O']], label: 'Open a file' },
   { keys: [[mod, 'S']], label: 'Download PNG' },
   { keys: [[mod, 'C']], label: 'Copy the text (nothing selected)' },
+  { keys: [[mod, 'K']], label: 'Search settings' },
   { keys: [['?']], label: 'This list' },
 ]
 /** A QR code is a still: the timeline's shortcuts do not apply. */

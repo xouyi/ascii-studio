@@ -65,6 +65,8 @@ let chain: { release(): void } | null = null
 let clock = null as StillClipSource | null
 const loading = ref(false)
 const loadingName = ref('')
+/** The built-in demo that is open ('' otherwise); set after the demo's own setSource, which clears it. */
+const demoLabel = ref('')
 const shortcutsOpen = ref(false)
 // Not needed for the first paint: loaded as their own chunks. The timeline is fetched at idle time right away (it shows as soon
 // as a file opens); the shortcuts dialog is only mounted once it has been opened.
@@ -115,6 +117,14 @@ interface QrOpen {
   mode: QrMode
 }
 const qr = shallowRef<QrOpen | null>(null)
+/** The open project's name for the header: Recent title, QR text, live source, demo, else the file name. */
+const projectName = computed(() => {
+  const b = base.value
+  if (!b) return ''
+  if (qr.value) return qrParams.value?.text ?? ''
+  const p = projects.value.find((x) => x.id === currentProjectId.value)
+  return p ? p.title || p.name : b.live ? b.name : demoLabel.value || b.name
+})
 /** The user's own look from before a code opened; it is what stays saved, and it is put back when the code is left. */
 let qrLookBefore: Settings | null = null
 /** True while a new code opens, so replacing one code with another keeps the first look-before. */
@@ -702,6 +712,7 @@ function restoreEdit(next: EditSpec, single: string | null) {
 }
 
 function setSource(next: FrameSource, saved?: EditSpec | null) {
+  demoLabel.value = ''
   if (!keepQr) leaveQr(!(next instanceof SequenceSource))
   // An export reads the old source; it has to stop before that source is torn down.
   cancelExport()
@@ -862,6 +873,7 @@ function openNight(name = 'Night scene') {
   }, 8000)
   void closeProject()
   setSource(createDemoSource())
+  demoLabel.value = name
   resetHistory()
 }
 
@@ -917,6 +929,7 @@ async function openPictureSequence() {
   resetHistory()
   const seq = base.value
   if (seq instanceof SequenceSource) {
+    demoLabel.value = 'Picture sequence'
     await seq.seek(0)
     seq.play()
   }
@@ -2056,6 +2069,10 @@ onBeforeUnmount(() => {
           </ElfTooltip>
           <h1 class="min-w-0 flex-1 truncate text-base font-semibold max-sm:text-sm">
             {{ APP_NAME }} <span class="text-sm font-normal text-muted-foreground max-sm:hidden">made by {{ APP_AUTHOR }}</span>
+            <template v-if="projectName">
+              <span class="mx-1 font-normal text-muted-foreground max-sm:hidden" aria-hidden="true">/</span>
+              <span class="inline-block max-w-[16rem] truncate align-bottom text-sm font-normal text-muted-foreground max-sm:hidden" :title="projectName">{{ projectName }}</span>
+            </template>
           </h1>
           <div class="flex items-center gap-1">
             <ElfTooltip>

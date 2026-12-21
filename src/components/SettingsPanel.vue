@@ -1,16 +1,19 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElfButton, ElfTabs, ElfTabsContent, ElfTabsList, ElfTabsTrigger } from '@xouyi/elfui'
 import { AudioLines, CodeXml, Download, LayoutGrid, QrCode, SlidersHorizontal, Type } from '@lucide/vue'
 import type { Settings } from '../ascii/settings'
 import type { FrameSource } from '../ascii/source'
 import { activeFxRegion, baseLook, clearRegionSelection, editingFxRegion, editingLookRegion, editingTextRegion, effectiveRegionEnd, hasAudio, timelineDuration } from '../composables/useAudioTimeline'
+import { isTyping } from '../composables/keys'
 import { qrActive } from '../composables/useQr'
+import { searchOpen } from '../composables/useSettingsSearch'
 import { settingsTab, type SettingsTab } from '../composables/useSettingsTab'
 import { formatTime } from './timeline/timelineMath'
 import AppearanceTab from './AppearanceTab.vue'
 import PresetsTab from './PresetsTab.vue'
 import RegionTiming from './RegionTiming.vue'
+import SettingsSearch from './SettingsSearch.vue'
 import TextTab from './TextTab.vue'
 
 // Tabs that are not open at start are their own chunks (App.vue fetches them at idle time).
@@ -22,6 +25,15 @@ const QrTab = defineAsyncComponent(() => import('./QrTab.vue'))
 const settings = defineModel<Settings>({ required: true })
 const props = defineProps<{ source: FrameSource | null }>()
 
+
+// Ctrl/Cmd+K opens the settings search anywhere outside text fields (this panel is always mounted).
+function onSearchKey(e: KeyboardEvent) {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'k' || isTyping(e.target)) return
+  e.preventDefault()
+  searchOpen.value = !searchOpen.value
+}
+onMounted(() => window.addEventListener('keydown', onSearchKey))
+onBeforeUnmount(() => window.removeEventListener('keydown', onSearchKey))
 
 /** Audio FX need a timeline or sound, or any open source (Live mic works on a camera, a screen and a still too); a QR code has none. */
 const bar = ref<HTMLElement | null>(null)
@@ -119,5 +131,6 @@ const banner = computed((): { tone: keyof typeof TONES; done: boolean; text: str
     <ElfTabsContent v-if="editingTextRegion" value="text" class="pt-2"><TextTab :region="editingTextRegion" /></ElfTabsContent>
     <ElfTabsContent v-if="codeTab && source" value="code" class="pt-3"><CodePanelSection :source="source" /></ElfTabsContent>
     <ElfTabsContent value="export" class="pt-3"><ExportTab :source="source" :settings="baseLook ?? settings" /></ElfTabsContent>
+    <SettingsSearch :settings="settings" />
   </ElfTabs>
 </template>

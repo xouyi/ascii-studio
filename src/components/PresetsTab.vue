@@ -16,6 +16,8 @@ import { demoRequest, hoverLook, lastPreset, lookActive, pickOther } from '../co
 import { busy as exportBusy } from '../composables/useExport'
 import { useThumbnails } from '../composables/useThumbnails'
 import { useUserPresets } from '../composables/useUserPresets'
+import { useFavouritePresets } from '../composables/useFavouritePresets'
+import FavStar from './FavStar.vue'
 import PresetCard from './PresetCard.vue'
 
 const s = defineModel<Settings>({ required: true })
@@ -25,6 +27,8 @@ const user = useUserPresets()
 applyLinkOnLoad(baseLook.value ?? s.value)
 const userItems = computed(() => user.presets.value.map(toPreset))
 const allLooks = computed(() => [...userItems.value, ...PRESETS])
+const favs = useFavouritePresets(() => new Set(allLooks.value.map((p) => p.id)))
+const favItems = computed(() => favs.ids.value.map((id) => allLooks.value.find((p) => p.id === id)!))
 const byGroup = PRESET_GROUPS.map((g) => ({ group: g, list: PRESETS.filter((p) => p.group === g) })).filter((g) => g.list.length)
 
 const { vThumb, refresh } = useThumbnails({ source: () => props.source, settings: () => s.value, looks: () => allLooks.value })
@@ -89,6 +93,7 @@ function toggleGroup(g: string) {
 const root = ref<HTMLElement>()
 const rover = ref('')
 const keys = computed(() => [
+  ...favItems.value.map((p) => `fav:${p.id}`),
   ...userItems.value.map((p) => `look:${p.id}`),
   ...byGroup.filter((g) => isOpen(g.group)).flatMap((g) => g.list.map((p) => `look:${p.id}`)),
 ])
@@ -263,13 +268,26 @@ async function onImportFile(e: Event) {
       <input ref="fileInput" type="file" class="hidden" accept="application/json,.json" aria-label="Choose preset file" @change="onImportFile" />
     </div>
 
+    <section v-if="favItems.length" class="grid gap-2" aria-labelledby="presets-favourites">
+      <h3 id="presets-favourites" class="text-xs font-medium text-muted-foreground">Favourites</h3>
+      <ul class="grid grid-cols-2 gap-2" aria-labelledby="presets-favourites">
+        <li v-for="p in favItems" :key="p.id" class="group/c relative">
+          <PresetCard :label="p.label" :active="activeLooks.has(p.id)" :card-key="`fav:${p.id}`" :tabindex="tab(`fav:${p.id}`)" @select="onSelect(p)" @pointerenter="startHover(p)" @pointerleave="endHover">
+            <canvas v-thumb="p.id" class="block aspect-video w-full rounded-md object-contain" aria-hidden="true" />
+          </PresetCard>
+          <FavStar :starred="favs.has(p.id)" :tabindex="tab(`fav:${p.id}`)" @toggle="favs.toggle(p.id)" />
+        </li>
+      </ul>
+    </section>
+
     <section v-if="userItems.length" class="grid gap-2" aria-labelledby="presets-yours">
       <h3 id="presets-yours" class="text-xs font-medium text-muted-foreground">Yours</h3>
       <ul class="grid grid-cols-2 gap-2" aria-labelledby="presets-yours">
-        <li v-for="p in userItems" :key="p.id" class="relative">
+        <li v-for="p in userItems" :key="p.id" class="group/c relative">
           <PresetCard :label="p.label" :active="activeLooks.has(p.id)" :card-key="`look:${p.id}`" :tabindex="tab(`look:${p.id}`)" @select="onSelect(p)" @pointerenter="startHover(p)" @pointerleave="endHover">
             <canvas v-thumb="p.id" class="block aspect-video w-full rounded-md object-contain" aria-hidden="true" />
           </PresetCard>
+          <FavStar :starred="favs.has(p.id)" :tabindex="tab(`look:${p.id}`)" @toggle="favs.toggle(p.id)" />
 <ElfDropdownMenu>
               <ElfTooltip>
                 <ElfTooltipTrigger as-child>
@@ -323,10 +341,11 @@ async function onImportFile(e: Event) {
         </button>
       </h3>
       <ul v-show="isOpen(g.group)" :id="`presets-g-${g.group}`" class="grid grid-cols-2 gap-2">
-        <li v-for="p in g.list" :key="p.id">
+        <li v-for="p in g.list" :key="p.id" class="group/c relative">
           <PresetCard :label="p.label" :active="activeLooks.has(p.id)" :card-key="`look:${p.id}`" :tabindex="tab(`look:${p.id}`)" @select="onSelect(p)" @pointerenter="startHover(p)" @pointerleave="endHover">
             <canvas v-thumb="p.id" class="block aspect-video w-full rounded-md object-contain" aria-hidden="true" />
           </PresetCard>
+          <FavStar :starred="favs.has(p.id)" :tabindex="tab(`look:${p.id}`)" @toggle="favs.toggle(p.id)" />
         </li>
       </ul>
     </section>

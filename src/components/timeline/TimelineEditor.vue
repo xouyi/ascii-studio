@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ElfButton, ElfContextMenu, ElfContextMenuContent, ElfContextMenuItem, ElfContextMenuSeparator, ElfContextMenuShortcut, ElfContextMenuTrigger, ElfPopover, ElfPopoverContent, ElfPopoverTrigger, ElfSlider, ElfTooltip, ElfTooltipContent, ElfTooltipTrigger } from '@xouyi/elfui'
+import { ElfButton, ElfContextMenu, ElfContextMenuContent, ElfContextMenuItem, ElfContextMenuSeparator, ElfContextMenuShortcut, ElfContextMenuTrigger, ElfDropdownMenu, ElfDropdownMenuContent, ElfDropdownMenuItem, ElfDropdownMenuTrigger, ElfPopover, ElfPopoverContent, ElfPopoverTrigger, ElfSlider, ElfTooltip, ElfTooltipContent, ElfTooltipTrigger } from '@xouyi/elfui'
 import { Activity, AudioLines, Drum, ChevronDown, ChevronUp, Film, Image, Music, Palette, Pause, Play, Plus, Repeat, RotateCcw, Type, Volume1, Volume2, VolumeX, ZoomIn, ZoomOut } from '@lucide/vue'
 import { MIN_TRIM } from '../../ascii/edit'
 import { hasFiles } from '../../ascii/mediaFiles'
@@ -19,7 +19,6 @@ import { settingsTab } from '../../composables/useSettingsTab'
 import { sequenceActions, sequenceState } from '../../composables/useSequence'
 import { beats, beatsOn, toggleBeats, useBeatAnalysis } from '../../composables/useBeats'
 import { ACCEPT } from '../../constants'
-import BaseLookInspector from './BaseLookInspector.vue'
 import ClipInspector from './ClipInspector.vue'
 import ClipWaveform from './ClipWaveform.vue'
 import FxRegionInspector from './FxRegionInspector.vue'
@@ -153,6 +152,17 @@ const px = (s: number) => s * pps.value
 const keptLeft = computed(() => px(origin.value))
 const keptRight = computed(() => px(origin.value + kept.value))
 const trimmed = computed(() => videoTrim.active.value)
+/** Left edge (px) of the first gap in the base bar, between the look regions, that fits the "Base look" label; null when none does. */
+const baseLabelLeft = computed(() => {
+  const MIN_GAP = 64
+  const spans = lookRegions.value.map((r) => [px(origin.value + r.start), px(origin.value + effectiveRegionEnd(r))]).sort((a, b) => a[0] - b[0])
+  let x = keptLeft.value
+  for (const [s, e] of [...spans, [keptRight.value, keptRight.value]]) {
+    if (Math.min(s, keptRight.value) - x >= MIN_GAP) return x + 8
+    x = Math.max(x, e)
+  }
+  return null
+})
 
 // ------------------------------------------------------------ selection and lanes
 const VIDEO = '@video'
@@ -809,10 +819,10 @@ onBeforeUnmount(() => {
       </ElfPopover>
       <ElfTooltip v-if="sequenceState.canAdd.value">
         <ElfTooltipTrigger as-child>
-          <span class="inline-flex">
+          <span class="inline-flex max-sm:hidden">
             <ElfButton variant="subtle" size="sm" class="h-7 gap-1 px-2 text-xs max-lg:h-9" :disabled="sequenceState.full.value || locked" aria-label="Add clip" @click="clipPicker?.click()">
               <Plus class="size-3.5" />
-              <span class="max-sm:hidden">Clip</span>
+              <span>Clip</span>
             </ElfButton>
           </span>
         </ElfTooltipTrigger>
@@ -821,10 +831,10 @@ onBeforeUnmount(() => {
       <input v-if="sequenceState.canAdd.value" ref="clipPicker" type="file" class="hidden" :accept="ACCEPT" multiple tabindex="-1" aria-hidden="true" @change="onPickClips" />
       <ElfTooltip>
         <ElfTooltipTrigger as-child>
-          <span class="inline-flex">
+          <span class="inline-flex max-sm:hidden">
             <ElfButton variant="subtle" size="sm" class="h-7 gap-1 px-2 text-xs max-lg:h-9" :loading="busy" :disabled="full" aria-label="Add audio" @click="picker?.click()">
               <Plus class="size-3.5" />
-              <span class="max-sm:hidden">Audio</span>
+              <span>Audio</span>
             </ElfButton>
           </span>
         </ElfTooltipTrigger>
@@ -834,11 +844,10 @@ onBeforeUnmount(() => {
       <template v-if="!slim">
         <ElfTooltip>
           <ElfTooltipTrigger as-child>
-            <span class="inline-flex">
+            <span class="inline-flex max-sm:hidden">
               <ElfButton variant="subtle" size="sm" class="h-7 gap-1 px-2 text-xs text-track-look max-lg:h-9" :disabled="regionsFull('look')" aria-label="Add look region" @click="addNewRegion('look')">
-                <Palette class="size-3.5 sm:hidden" />
-                <Plus class="size-3.5 max-sm:hidden" />
-                <span class="max-sm:hidden">Look</span>
+                <Plus class="size-3.5" />
+                <span>Look</span>
               </ElfButton>
             </span>
           </ElfTooltipTrigger>
@@ -846,11 +855,10 @@ onBeforeUnmount(() => {
         </ElfTooltip>
         <ElfTooltip>
           <ElfTooltipTrigger as-child>
-            <span class="inline-flex">
+            <span class="inline-flex max-sm:hidden">
               <ElfButton variant="subtle" size="sm" class="h-7 gap-1 px-2 text-xs text-track-fx max-lg:h-9" :disabled="regionsFull('fx')" aria-label="Add audio FX region" @click="addNewRegion('fx')">
-                <Activity class="size-3.5 sm:hidden" />
-                <Plus class="size-3.5 max-sm:hidden" />
-                <span class="max-sm:hidden">FX</span>
+                <Plus class="size-3.5" />
+                <span>FX</span>
               </ElfButton>
             </span>
           </ElfTooltipTrigger>
@@ -858,18 +866,34 @@ onBeforeUnmount(() => {
         </ElfTooltip>
         <ElfTooltip>
           <ElfTooltipTrigger as-child>
-            <span class="inline-flex">
+            <span class="inline-flex max-sm:hidden">
               <ElfButton variant="subtle" size="sm" class="h-7 gap-1 px-2 text-xs text-info max-lg:h-9" :disabled="regionsFull('text')" aria-label="Add text region" @click="addNewRegion('text')">
-                <Type class="size-3.5 sm:hidden" />
-                <Plus class="size-3.5 max-sm:hidden" />
-                <span class="max-sm:hidden">Text</span>
+                <Plus class="size-3.5" />
+                <span>Text</span>
               </ElfButton>
             </span>
           </ElfTooltipTrigger>
           <ElfTooltipContent>{{ regionsFull('text') ? `Up to ${MAX_REGIONS} text regions` : 'Add a text region: a caption written into the picture' }}</ElfTooltipContent>
         </ElfTooltip>
       </template>
-      <span v-if="!slim" class="ml-auto flex items-center gap-0.5">
+            <!-- below sm the five add buttons collapse into one menu so the toolbar stays one row -->
+      <ElfDropdownMenu>
+        <ElfDropdownMenuTrigger as-child>
+          <ElfButton variant="subtle" size="sm" class="h-7 gap-1 px-2 text-xs max-lg:h-9 sm:hidden" aria-label="Add">
+            <Plus class="size-3.5" />
+          </ElfButton>
+        </ElfDropdownMenuTrigger>
+        <ElfDropdownMenuContent align="start">
+          <ElfDropdownMenuItem v-if="sequenceState.canAdd.value" :disabled="sequenceState.full.value || locked" @select="clipPicker?.click()"><Image class="size-4" />Clip</ElfDropdownMenuItem>
+          <ElfDropdownMenuItem :disabled="full || busy" @select="picker?.click()"><Music class="size-4" />Audio</ElfDropdownMenuItem>
+          <template v-if="!slim">
+            <ElfDropdownMenuItem class="text-track-look" :disabled="regionsFull('look')" @select="addNewRegion('look')"><Palette class="size-4" />Look region</ElfDropdownMenuItem>
+            <ElfDropdownMenuItem class="text-track-fx" :disabled="regionsFull('fx')" @select="addNewRegion('fx')"><Activity class="size-4" />Audio FX region</ElfDropdownMenuItem>
+            <ElfDropdownMenuItem class="text-info" :disabled="regionsFull('text')" @select="addNewRegion('text')"><Type class="size-4" />Text</ElfDropdownMenuItem>
+          </template>
+        </ElfDropdownMenuContent>
+      </ElfDropdownMenu>
+<span v-if="!slim" class="ml-auto flex items-center gap-0.5">
         <span v-if="!collapsed" class="flex items-center gap-0.5 max-sm:hidden">
           <span class="mx-1 h-4 w-px bg-border" aria-hidden="true" />
           <TipButton v-if="hasAudio" label="Beat markers" :pressed="beatsOn" @click="toggleBeats"><Drum class="size-4" /></TipButton>
@@ -923,7 +947,7 @@ onBeforeUnmount(() => {
                 @pointerdown="pickBase"
                 @keydown="onBaseKey"
               >
-                <span class="flex h-full items-center px-2 whitespace-nowrap">Base look</span>
+                <span v-if="baseLabelLeft !== null" class="absolute flex h-full items-center whitespace-nowrap" :style="{ left: `${baseLabelLeft - keptLeft}px` }">Base look</span>
               </div>
               <RegionClip
                 v-for="r in lookRegions"
@@ -1176,7 +1200,6 @@ onBeforeUnmount(() => {
         <LookRegionInspector v-else-if="editingLookRegion" :region="editingLookRegion" @select="pickRegion('look', $event, false)" />
         <FxRegionInspector v-else-if="editingFxRegion" :region="editingFxRegion" @select="pickRegion('fx', $event, false)" />
         <TextRegionInspector v-else-if="editingTextRegion" :region="editingTextRegion" @select="pickRegion('text', $event, false)" />
-        <BaseLookInspector v-else-if="baseSelected" @add="addNewRegion('look')" />
         <SequenceInspector v-else-if="selectedSeq" :clip="selectedSeq" @select="selectedId = $event" />
         <VideoInspector v-else-if="selectedId === VIDEO && !still && !seqActive" @select="selectedId = $event" />
         <SoundInspector v-else-if="selectedId === SOUND && originalPcm" />
