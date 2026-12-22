@@ -978,17 +978,6 @@ function openDemo(name: DemoName = 'night') {
   else openNight()
 }
 
-// The start screen highlights the mode used last.
-// Also on every open: a picture opened while the mode already was 'image' does not change editMode.
-watch([editMode, base], ([m, b]) => {
-  if (!b) return
-  try {
-    localStorage.setItem('ascii-studio:last-mode', m)
-  } catch {
-    /* storage unavailable */
-  }
-})
-
 // The Presets tab asks for the night scene when there is no source yet (the applied look stays: openNight does not touch settings).
 watch(demoRequest, (d) => {
   if (!d) return
@@ -1235,6 +1224,8 @@ function convertToSequence(): boolean {
   baseFile = null
   seqTouched = true
   singleId = null
+  editMode.value = 'video' // a row of clips is a video, whichever way it was made
+  imageSet.value = []
   return true
 }
 
@@ -1878,7 +1869,8 @@ const imageIntent = (files: File[]) => files.length > 0 && files.every(isStill) 
 /** Stills in the Image editor: one opens, several become an image set (the first is shown). */
 async function openImages(files: File[]) {
   const stills = files.filter(isStill).slice(0, MAX_BATCH)
-  if (stills.length < files.length) toast.info('Only still pictures open here. Use Video for clips.')
+  if (!files.every(isStill)) toast.info('Only still pictures open here. Use Video for clips.')
+  else if (stills.length < files.length) toast.info(`Only the first ${MAX_BATCH} pictures are used.`)
   if (stills.length === 0) return
   if ((await openFile(stills[0]!)) !== 'ok' || editMode.value !== 'image' || stills.length < 2) return
   imageSet.value = stills
@@ -1969,9 +1961,11 @@ async function addDroppedAudio(files: File[]) {
 }
 function onDrop(e: DragEvent) {
   if (!hasFiles(e)) return
+  const handled = e.defaultPrevented // a start card took it, in its own mode
   e.preventDefault()
   dragDepth = 0
   dragging.value = false
+  if (handled) return
   const files = Array.from(e.dataTransfer?.files ?? [])
   const f = files[0]
   if (!f) return
@@ -2318,7 +2312,7 @@ onBeforeUnmount(() => {
         <input ref="fileInput" type="file" multiple class="hidden" :accept="base && editMode === 'image' ? IMAGE_ACCEPT : ACCEPT" aria-label="Choose file" @change="onPick" />
 
         <div
-          v-if="dragging"
+          v-if="dragging && base"
           class="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-background/85 p-6 text-center"
           role="status"
         >
