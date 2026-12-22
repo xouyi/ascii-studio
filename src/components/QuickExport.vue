@@ -73,9 +73,9 @@ function primary() {
     <template v-else>
       <ElfTooltip>
         <ElfTooltipTrigger as-child>
-          <ElfButton size="sm" class="rounded-r-none max-lg:h-10" :loading="!!busy" :disabled="!!busy" @click="primary">
+          <ElfButton size="sm" class="rounded-r-none max-lg:h-10 max-sm:w-10 max-sm:px-0" aria-label="Export" :loading="!!busy" :disabled="!!busy" @click="primary">
             <Download v-if="!busy" class="size-4" aria-hidden="true" />
-            Export
+            <span class="max-sm:hidden">Export</span>
           </ElfButton>
         </ElfTooltipTrigger>
         <ElfTooltipContent>{{ tip }}</ElfTooltipContent>

@@ -30,7 +30,7 @@ import { createCameraSource } from './ascii/camera'
 import { parseLive } from './ascii/liveParam'
 import { applyLinkOnLoad } from './composables/useShareLink'
 import { useRecentSidebar } from './composables/useRecentSidebar'
-import { fileKeyOf, MAX_PROJECT_FILE, type Project, type ProjectKind } from './ascii/projects'
+import { fileKeyOf, loadProjectSet, MAX_PROJECT_FILE, saveProjectSet, type Project, type ProjectKind } from './ascii/projects'
 import { currentProjectId, loadAudioFiles, loadClipFiles, loadProjectFile, projects, projectsSupported, refreshProjects, removeProject, renameSaved, saveCurrent, trackFile, type AudioSnapshot, type SequenceSnapshot } from './composables/useProjects'
 import { forgetSequenceSound, SequenceSource } from './ascii/sequence'
 import { boundaryTime, cleanImageLength, cleanMotion, cleanTransition, clipLength, clipSourceIn, cloneSequence, defaultTransition, layoutSequence, MAX_SEQ_CLIPS, MIN_CLIP_LENGTH, MIN_IMAGE_LENGTH, type SeqClipSpec, type SeqKind, type SeqMotion, type SequenceSpec, type TransitionKind } from './ascii/sequenceTimeline'
@@ -979,8 +979,9 @@ function openDemo(name: DemoName = 'night') {
 }
 
 // The start screen highlights the mode used last.
-watch(editMode, (m) => {
-  if (!base.value) return
+// Also on every open: a picture opened while the mode already was 'image' does not change editMode.
+watch([editMode, base], ([m, b]) => {
+  if (!b) return
   try {
     localStorage.setItem('ascii-studio:last-mode', m)
   } catch {
@@ -1051,7 +1052,10 @@ async function openProject(p: Project) {
     await removeProject(p.id)
     return
   }
-  await openFile(file, p)
+  if ((await openFile(file, p)) !== 'ok' || !p.set?.length) return
+  // An image set: its other pictures come back with it (the shown picture is the first).
+  const rest = await loadProjectSet(p).catch(() => [])
+  if (rest.length > 0 && currentProjectId.value === p.id) imageSet.value = [file, ...rest]
 }
 
 
@@ -1880,7 +1884,9 @@ async function openImages(files: File[]) {
   imageSet.value = stills
   // The whole set is one Recent entry ("a.png +2"); switching pictures never adds one.
   const id = currentProjectId.value
-  if (id) await renameSaved(id, `${stills[0]!.name} +${stills.length - 1}`).catch(() => {})
+  if (!id) return
+  await saveProjectSet(id, stills.slice(1)).catch(() => {})
+  await renameSaved(id, `${stills[0]!.name} +${stills.length - 1}`).catch(() => {})
 }
 
 /** One file in the Video editor: a still opens with the timeline. */

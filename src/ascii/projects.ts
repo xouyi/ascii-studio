@@ -32,6 +32,10 @@ export interface Project {
   audioFiles?: Record<string, string>
   /** Bytes of the stored audio blobs, for the storage limits. */
   audioBytes?: number
+  /** An image set: the names of its other pictures, in order (stored under clip keys `set<i>`). Absent on a single picture. */
+  set?: string[]
+  /** Bytes of those other pictures, for the storage limits. */
+  setBytes?: number
   /** Small picture of the ASCII result for the list; not an export. */
   thumb: Blob | null
 }
@@ -110,6 +114,7 @@ export function revive(raw: unknown): Project | null {
     settings: sanitizeSettings(r.settings),
     ...editField(sanitizeEdit(r.edit)),
     ...audioField(r),
+    ...(Array.isArray(r.set) && r.set.every((n) => typeof n === 'string') ? { set: r.set, setBytes: typeof r.setBytes === 'number' ? r.setBytes : 0 } : {}),
     thumb: r.thumb instanceof Blob ? r.thumb : null,
   }
 }
@@ -268,8 +273,8 @@ async function prune(keep: string): Promise<void> {
 // id of the first of them; the project record maps every clip id to its owner (`audioFiles`).
 
 /** Storage footprint of a project: its file plus its audio blobs. */
-export function projectBytes(p: Pick<Project, 'fileSize' | 'audioBytes'>): number {
-  return p.fileSize + (p.audioBytes ?? 0)
+export function projectBytes(p: Pick<Project, 'fileSize' | 'audioBytes' | 'setBytes'>): number {
+  return p.fileSize + (p.audioBytes ?? 0) + (p.setBytes ?? 0)
 }
 
 export function audioKey(projectId: string, owner: string): string {
@@ -437,6 +442,42 @@ export async function saveProjectSequence(id: string, spec: SequenceSpec | null,
   meta.put({ ...withoutEdit(current), name: main.name || 'Untitled', kind: mediaKind(main) ?? 'image', fileType: main.type, fileSize: main.size, fileKey: fileKeyOf(main), ...editField(edit) })
   await done(tx)
   return { skipped: [] }
+}
+
+/**
+ * Turns a saved picture into an image set: its other pictures are stored under the clip key range (so deleteProject drops
+ * them too) and the record no longer matches its first file (opening that file alone makes a project of its own).
+ */
+export async function saveProjectSet(id: string, rest: readonly File[]): Promise<void> {
+  const db = await open()
+  const tx = db.transaction([META, FILES], 'readwrite')
+  const meta = tx.objectStore(META)
+  const store = tx.objectStore(FILES)
+  const current = revive(await ask(meta.get(id)))
+  if (!current) {
+    tx.abort()
+    await done(tx).catch(() => {})
+    return
+  }
+  const keep = rest.filter((f) => f.size <= MAX_PROJECT_FILE)
+  store.delete(clipKeyRange(id))
+  keep.forEach((f, i) => store.put(f, clipKey(id, `set${i}`)))
+  meta.put({ ...current, fileKey: `set|${id}`, set: keep.map((f) => f.name || 'Untitled'), setBytes: keep.reduce((n, f) => n + f.size, 0) })
+  await done(tx)
+  await prune(id)
+}
+
+/** The other pictures of an image set, in order (a picture whose blob is gone is left out). */
+export async function loadProjectSet(p: Project): Promise<File[]> {
+  if (!p.set?.length) return []
+  const db = await open()
+  const store = db.transaction(FILES).objectStore(FILES)
+  const out: File[] = []
+  for (const [i, name] of p.set.entries()) {
+    const blob = await ask(store.get(clipKey(p.id, `set${i}`)))
+    if (blob instanceof Blob) out.push(new File([blob], name, { type: blob.type }))
+  }
+  return out
 }
 
 /** The stored clip files of a sequence project, by clip id (a clip whose file is gone is absent). */
